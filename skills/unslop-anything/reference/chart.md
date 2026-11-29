@@ -33,6 +33,7 @@ Visits: on
 - Color: <hex and where it comes from>
 - Type: <faces and where they are used>
 - Keep: <brand decisions that win over a tell, e.g. "the gradient comes from the app icon">
+- Style: <style name per platform and the date, e.g. "material-you on Android, ios-native on iOS, 2026-11-29", or none>
 
 ## Accepted
 - <tell or rule id>: <why it stays, who decided, date>
@@ -40,6 +41,10 @@ Visits: on
 ## Off limits
 - <screen or control>: <why>
 ```
+
+## Styles
+
+`style` writes the Style line and the style's waivers under Accepted. A later visit reviews against the style: a token that drifted from it is a finding, a waiver it lists is not. Changing the style is the user's call; ask before replacing one. See [styles.md](styles.md).
 
 ## Accepted exceptions
 

@@ -22,7 +22,7 @@ For a heavy case, write five short lines before touching anything, derived from 
 - **The bright spot.** The one or two places where the screen gets color and care, chosen from the content: the zone that needs attention, the chart that answers the question, the photo of the dish. Everything else stays quiet.
 - **Signature.** One small detail only this product would have, used consistently. One, not five.
 
-If the product has a real brand, the direction is built around it. In a light case, the direction is the existing brand; do not write a new one.
+If the product has a real brand, the direction is built around it. In a light case, the direction is the existing brand; do not write a new one. When the user picked a style, the style supplies the character and the token system, and the product still supplies everything else; see [styles.md](styles.md).
 
 ## Order of work
 

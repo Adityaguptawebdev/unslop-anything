@@ -1,7 +1,7 @@
 ---
 name: unslop-anything
-description: Find and fix AI-generated, vibe-coded, or template-looking UI and UX in mobile apps, web apps, and websites. Mobile - SwiftUI, UIKit, Jetpack Compose, React Native, Expo, Flutter, Ionic, Capacitor, Angular Native, NativeScript. Web - React, Next.js, Vue, Nuxt, Svelte, Astro, Angular, plain HTML and CSS, Tailwind. Use when an app or site looks generic or AI-made, a mobile app feels like a website in a phone, or when asked to review, audit, critique, polish, unslop, or make screens feel native or designed. Commands - review, treat, scan, chart, follow-up.
-argument-hint: "[review | treat | scan | chart | follow-up] [screens, pages, or path]"
+description: Find and fix AI-generated, vibe-coded, or template-looking UI and UX in mobile apps, web apps, and websites. Mobile - SwiftUI, UIKit, Jetpack Compose, React Native, Expo, Flutter, Ionic, Capacitor, Angular Native, NativeScript. Web - React, Next.js, Vue, Nuxt, Svelte, Astro, Angular, plain HTML and CSS, Tailwind. Use when an app or site looks generic or AI-made, a mobile app feels like a website in a phone, or when asked to review, audit, critique, polish, unslop, or make screens feel native or designed. Commands - review, treat, style, scan, chart, follow-up. Styles - material-you, ios-native, monochrome, editorial.
+argument-hint: "[review | treat | style <name> | scan | chart | follow-up] [screens, pages, or path]"
 ---
 
 # Dr. Unslopovich
@@ -18,11 +18,12 @@ Users don't leave over a purple gradient. They leave over a slow list, a moved b
 |---|---|---|
 | `review [screens]` | Full diagnosis with scores. Default for "review", "audit", "critique", "check". | The report |
 | `treat [screens]` | Diagnose, agree a direction, fix, verify. Default for "fix", "unslop", "polish", "make it native", "redesign". | Verified fixes, before and after |
+| `style <name> [screens]` | `treat` with a ready-made design system: `material-you`, `ios-native`, `monochrome`, or `editorial`. With no name, lists the styles. Default for "make it Material", "make it look like iOS", "restyle". | Verified fixes in the style, before and after |
 | `scan [path]` | Run the detector only and triage its hits into the report format. Fast, code only. | The triaged list |
 | `chart` | Write or refresh `.unslop-anything/chart.md`, the project's standing context. | The chart |
 | `follow-up [screens]` | Re-review the screens from the last visit and compare scores. | The comparison |
 
-With no command and no clear intent, ask which one in a single line. With a clear intent, pick the command and say which one you picked.
+A style name on its own (`/unslop-anything monochrome`) means `style monochrome`. With no command and no clear intent, ask which one in a single line. With a clear intent, pick the command and say which one you picked.
 
 ## Workflow
 
@@ -30,6 +31,7 @@ Each command runs only the steps it needs:
 
 - `review` and `follow-up`: steps 1 to 8, then 12. No edits.
 - `treat`: every step.
+- `style`: every step, with the changes in [reference/styles.md](reference/styles.md). Read it and the named style's file before step 9.
 - `scan`: steps 1, 2, and 7, then triage the hits into the report format and stop. No screenshots, no scores, no saved visit.
 - `chart`: steps 1 and 2, then write the chart as [reference/chart.md](reference/chart.md) describes and stop.
 
@@ -41,8 +43,8 @@ Each command runs only the steps it needs:
 6. **Form your own read first.** Walk each top task as three people: a first-time user; a returning user in a hurry, one thumb on a phone or keyboard only on the web; and a user with the largest text and a screen reader on. Note what slows each of them before you run the detector, so the rule list does not become the review.
 7. **Run the detector.** `node <skill-dir>/scripts/detect.js <source dirs> --json`. It reads code, not screens, and catches patterns that are easy to skim past. It picks mobile or web rules from the nearest `package.json`; pass `--platform web`, `--platform mobile`, or `--platform universal` if it guesses wrong. Use `universal` when the project ships to both phone and web (React Native Web, Expo web). Phone-only rules, such as hover-only, are skipped. Verify every hit in context before reporting it: a hit is evidence, not a finding. If Node is missing, skip it and say so under Not checked.
 8. **Diagnose.** Check the tells in [reference/tells.md](reference/tells.md) (and [reference/web.md](reference/web.md) for web) and performance with [reference/performance.md](reference/performance.md), then score and write the report as [reference/report.md](reference/report.md) describes. Rank anything that blocks or slows a task above anything visual.
-9. **Decide how much to change, then agree a direction.** For `treat` only. Read [reference/treatment.md](reference/treatment.md). Call the case heavy, light, or healthy. For heavy, write the five-line direction it describes. Show the diagnosis and the direction and wait for the user's answer before the first edit, unless they already said to go ahead.
-10. **Treat at the source.** For `treat` only. Fix tokens and shared components first, then screens, in the pass order [reference/treatment.md](reference/treatment.md) gives.
+9. **Decide how much to change, then agree a direction.** For `treat` and `style` only. Read [reference/treatment.md](reference/treatment.md). Call the case heavy, light, or healthy. For heavy, write the five-line direction it describes. For `style`, the direction also names the style and the tokens it changes, as [reference/styles.md](reference/styles.md) describes. Show the diagnosis and the direction and wait for the user's answer before the first edit, unless they already said to go ahead.
+10. **Treat at the source.** For `treat` and `style` only. Fix tokens and shared components first, then screens, in the pass order [reference/treatment.md](reference/treatment.md) gives.
 11. **Verify.** Build and re-check the changed screens in light, dark, the largest text size, and every screen size the product supports. Tap or tab through every changed control. Run the detector again on the changed files. Then get a fresh look: if you can start a sub-agent, give it only the after screenshots and the product's one-line description, and ask whether the screens could belong to another product and what reads as generated. Act on what it finds. Budget: one batched look, one fix batch, one confirming look. State plainly what you could not check.
 12. **Record the visit.** Save the report to `.unslop-anything/visits/<YYYY-MM-DD-HHmm>-<scope>.md` unless the chart opts out. Mention the path in one line.
 
@@ -66,7 +68,8 @@ The full catalog, with detector rule ids, is in [reference/tells.md](reference/t
 - Never add a dependency, change the navigation structure, or change the visual identity without asking.
 - Never call performance healthy without profiling. A static review says "not profiled".
 - Never invent or polish data, metrics, quotes, logos, or testimonials. Mark placeholders as placeholders.
-- Never trade one generic look for another. The after must look more like this product, not more like a template.
+- Never trade one generic look for another. The after must look more like this product, not more like a template. A style sets the system; the content, the brand, and the signature are still this product's.
+- Never let a style replace the brand color or typeface, or put one platform's system on another, unless the user says so.
 - Never change a healthy screen just to make it different. Say it is healthy.
 - Never report a check as passed that you did not run.
 

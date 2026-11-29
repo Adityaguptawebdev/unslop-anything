@@ -67,6 +67,19 @@ The purple gradient above is the easy case. The harder one is the calm default t
 
 <sub>Illustrations of what a treatment aims for, drawn by hand from the skill's rules. The apps are made up.</sub>
 
+## Pick a style
+
+Already unslopped and want a direction? Name a style and the doctor treats the app in it: Material 3 on Android, Apple's HIG on iPhone, black and white for tools, or a serif for reading. Your brand color stays.
+
+```text
+/unslop-anything style material-you
+/unslop-anything monochrome
+```
+
+![Spine, a made-up reading app, in four styles: material-you, ios-native, monochrome, and editorial, each with the same brand teal on the Renew button](docs/styles/gallery.png)
+
+<sub>Four styles so far. [The gallery](docs/styles/), with what each one keeps and how to add one.</sub>
+
 ## The doctor did the reading
 
 Dr. Unslopovich read 5,008,684 reviews of 7,786 apps on the App Store and Google Play. "Gradient" came up 163 times, mostly from people asking for one. "Purple gradient" came up once, in a 2-star review asking Copilot to bring its blue and purple gradients back.
@@ -130,6 +143,7 @@ The biggest bucket is the one no design review can see: you can't read a bug or 
 ```text
 /unslop-anything review the home screen     diagnosis and a score out of 24, no edits
 /unslop-anything treat checkout             diagnose, fix, verify, before and after
+/unslop-anything style material-you         treat it in a ready-made style, brand kept
 /unslop-anything scan src/                  quick code-only pass with the detector
 /unslop-anything chart                      write down your top tasks and brand rules once
 /unslop-anything follow-up home             re-check and compare with the last visit
