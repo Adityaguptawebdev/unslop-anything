@@ -9,6 +9,22 @@
 
 Keep Minor short. A long tail of polish buries the findings that matter. If there are more than eight, list the top eight and give a count for the rest.
 
+## High on sight
+
+These are Critical the moment you see them, whatever the detector says. One is enough to make the verdict "not ready".
+
+- A control with no accessible name, or no visible focus indicator.
+- A control a pointer can reach and a keyboard cannot, or a keyboard action with no visible result.
+- Content clipped at 320 px wide, at 200% zoom, or at the largest text size, or a sticky bar covering the focused input.
+- Meaning carried by color alone.
+- A destructive action with neither undo nor confirmation.
+- An error with no way to recover, or a truncated value with no way to read the whole thing.
+- A failed request shown as an empty state, or a form that claims success when nothing was sent.
+
+## Evidence
+
+Every finding cites `file:line` and says what the code does now. A review from code alone cannot support a claim about how the screen looks: write "not verified" instead of a finding. Quote tool output as printed, and count a skipped check as not run, never as a pass. When one root cause shows up in many places, report it once with the count.
+
 ## Scores
 
 Score each dimension 0 to 4 from what you saw. A score needs a reason: the worst finding in that dimension, or what earned the 4.

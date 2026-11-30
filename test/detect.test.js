@@ -282,6 +282,17 @@ test("emoji pickers are not icon findings, labeled emoji are", () => {
   assert.deepStrictEqual(scanSource("<Text>🚀 Fast</Text>", "a.tsx").map((f) => f.rule), ["emoji-icon"]);
 });
 
+test("an emoji beside a number or an interpolated value and a word is still an icon stand-in", () => {
+  const rules = (src, file) => scanSource(src, file).map((f) => f.rule);
+  assert.deepStrictEqual(rules("<span>🔥 0-day streak</span>", "a.html"), ["emoji-icon"]);
+  assert.deepStrictEqual(rules("el.textContent = `🔥 ${streak}-day streak`;", "a.js"), ["emoji-icon"]);
+  assert.deepStrictEqual(rules("<Text>🔥 {streak}-day streak</Text>", "a.tsx"), ["emoji-icon"]);
+  // A bare count, or a log line, has no word beside the emoji.
+  assert.deepStrictEqual(rules("<Text>🔥 7</Text>", "a.tsx"), []);
+  assert.deepStrictEqual(rules("<Text>🔥 {count}</Text>", "a.tsx"), []);
+  assert.deepStrictEqual(rules("console.log(`🔥 ${n} rows`)", "a.ts"), []);
+});
+
 test("the slop hue band", () => {
   assert.ok(isSlopHue("7C3AED")); // violet
   assert.ok(isSlopHue("6366F1")); // indigo

@@ -1451,7 +1451,14 @@ const rules = [
     find({ code }) {
       // Only emoji sitting beside a word, as in "🚀 Fast" or "Video 📺". Emoji
       // pickers, reactions and user content are left alone.
-      const re = /(?<!\p{L})(\p{Emoji_Presentation}|\p{Extended_Pictographic}️)[  ]?\p{L}{2,}|\p{L}{2,}[  ]?(\p{Emoji_Presentation}|\p{Extended_Pictographic}️)/u;
+      // A number or an interpolated value counts as the label too when a word
+      // follows it, as in "🔥 0-day streak" and `🔥 ${streak}-day streak`.
+      const value = String.raw`(?:\d[\d,.]*|\$\{[^}\n]{1,40}\}|\{[^{}\n]{1,40}\})[-\s]?\p{L}{2,}`;
+      const emoji = String.raw`(\p{Emoji_Presentation}|\p{Extended_Pictographic}️)`;
+      const re = new RegExp(
+        String.raw`(?<!\p{L})${emoji}\s?(?:\p{L}{2,}|${value})|\p{L}{2,}\s?${emoji}`,
+        "u",
+      );
       const hits = [];
       for (const m of matches(re, code)) {
         if ((m[1] || m[2]) === "✨") continue; // reported by sparkle-icon
