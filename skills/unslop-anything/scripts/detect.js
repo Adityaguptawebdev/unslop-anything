@@ -451,11 +451,11 @@ function stringLiterals(code, stack) {
         i += 2;
       }
     } else if (code.startsWith(top.closer, i)) {
-      literals.push({ start: top.start, contents: code.slice(top.from, i), closed: true });
+      literals.push({ start: top.start, from: top.from, contents: code.slice(top.from, i), closed: true });
       frames.pop();
       i += top.closer.length;
     } else if (top.lineBound && c === "\n") {
-      literals.push({ start: top.start, contents: code.slice(top.from, i) });
+      literals.push({ start: top.start, from: top.from, contents: code.slice(top.from, i) });
       frames.pop();
     } else {
       i++;
@@ -463,7 +463,7 @@ function stringLiterals(code, stack) {
   }
   while (frames.length) {
     const frame = frames.pop();
-    if (frame.closer !== undefined) literals.push({ start: frame.start, contents: code.slice(frame.from) });
+    if (frame.closer !== undefined) literals.push({ start: frame.start, from: frame.from, contents: code.slice(frame.from) });
   }
   return literals;
 }
@@ -1336,8 +1336,7 @@ function blankLiterals(code, stack, closedOnly = false) {
   const masked = code.split("");
   for (const literal of stringLiterals(code, stack)) {
     if (closedOnly && !literal.closed) continue;
-    const from = literal.start + 1;
-    for (let i = from; i < from + literal.contents.length; i++) if (masked[i] !== "\n") masked[i] = " ";
+    for (let i = literal.from; i < literal.from + literal.contents.length; i++) if (masked[i] !== "\n") masked[i] = " ";
   }
   return masked.join("");
 }

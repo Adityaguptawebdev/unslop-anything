@@ -297,3 +297,10 @@ test("nested cards after a Dart raw string are still found", () => {
   assert.deepStrictEqual(linesFor("nested-cards", "final label = r'''hello''';\nreturn Card(child: Card(child: Text(label)));\n", "a.dart"), [2]);
   assert.deepStrictEqual(linesFor("nested-cards", "final label = r'a\\'; return Card(child: Card(child: Text(label)));\n", "a.dart"), [1]);
 });
+
+test("nested cards after a triple-quoted string with quotes and braces inside are still found", () => {
+  const kotlin = 'Card { Text("""say "a"}"""); Card {} }\n';
+  assert.deepStrictEqual(linesFor("nested-cards", kotlin, "A.kt"), [1]);
+  assert.deepStrictEqual(linesFor("nested-cards", 'Card { Text("""x"""); Card {} }\n', "A.kt"), [1]);
+  assert.deepStrictEqual(linesFor("nested-cards", "var s = '''say '}';''';\nCard(child: Card(child: Text(s)));\n", "a.dart"), [2]);
+});
