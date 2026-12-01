@@ -24,9 +24,9 @@ function packageCopy() {
   return pkg;
 }
 
-function install(args, { home, cwd, pkg, env: extra } = {}) {
+function install(args, { home, cwd, pkg, env: extra, nodeArgs = [] } = {}) {
   const env = { ...process.env, HOME: home, USERPROFILE: home, ...extra };
-  return spawnSync(process.execPath, [path.join(pkg || root, "cli", "install.js"), ...args], { env, cwd, encoding: "utf8" });
+  return spawnSync(process.execPath, [...nodeArgs, path.join(pkg || root, "cli", "install.js"), ...args], { env, cwd, encoding: "utf8" });
 }
 
 function snapshot(dir) {
@@ -294,7 +294,7 @@ test("a symlinked home folder and a symlinked skills base still install", () => 
 test("a failure while moving the new copy into place restores the installed skill and exits 1", () => {
   const pkg = packageCopy();
   const home = tmp("unslop-home-");
-  const hook = tmp("unslop-hook-");
+  const hook = tmp("unslop hook-");
   try {
     const dest = path.join(home, ".claude", "skills", "unslop-anything");
     assert.strictEqual(install(["--agent", "claude"], { home, pkg }).status, 0);
@@ -311,7 +311,7 @@ fs.renameSync = (from, to) => {
   return rename(from, to);
 };
 `);
-    const run = install(["--agent", "claude"], { home, pkg, env: { NODE_OPTIONS: `--require=${preload}` } });
+    const run = install(["--agent", "claude"], { home, pkg, nodeArgs: ["--require", preload] });
     assert.strictEqual(run.status, 1);
     assert.match(run.stderr, /EIO/);
     assert.deepStrictEqual(snapshot(dest), before);
