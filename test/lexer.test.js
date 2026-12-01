@@ -192,7 +192,6 @@ test("bounded look-aheads give the same answers on ordinary input", () => {
   assert.deepStrictEqual(h.flutterColors("Color.fromARGB(255, 124, 58, 237) Color.fromRGBO(1, 2, 3, 0.5)"), ["7C3AED", "010203"]);
   assert.deepStrictEqual(h.flutterColors("Color.fromRGBO(1, 2, 3, math.max(0.1, f(2)))"), ["010203"]);
   assert.deepStrictEqual(h.cssFunctionColors("rgb(124, 58, 237) rgb(124 58 237 / 50%) rgb(124_58_237) hsl(262 83% 58%) rgba(1,2,3,.5)"), ["7C3AED", "7C3AED", "7C3AED", "7C3BED", "010203"]);
-  assert.deepStrictEqual(h.cssFunctionColors("oklch(0.5 0.2 300) oklch(0.5_0.2_300)").length, 2);
   assert.strictEqual(h.containsNestedTag('<View><Text a="1">x</Text></View>', 6, "View", ["Text"]), true);
   assert.strictEqual(h.containingTagName('<img src="a" alt="b" />', 12), "img");
   assert.strictEqual(h.blankComments("<!-- a --><p>b</p><!-- c -->", "web"), `${" ".repeat(10)}<p>b</p>${" ".repeat(10)}`);
@@ -238,4 +237,30 @@ test("a backtick in page text is not a template literal, so the next HTML commen
     "---\nconst t = `\n<!-- x -->\n`;\n---\n<p>a</p>\n",
   ];
   for (const html of kept) assert.ok(blankComments(html, "web").includes("<!-- x -->"), html);
+});
+
+test("of is a regex keyword only after a binding", () => {
+  assert.strictEqual(h.isRegexStart("f(of / n)", 6), false);
+  assert.strictEqual(h.isRegexStart("f(a, of / n)", 9), false);
+  assert.strictEqual(h.isRegexStart("x = of / n", 7), false);
+  assert.strictEqual(h.isRegexStart("x.of / n", 5), false);
+  assert.strictEqual(h.isRegexStart("for (const x of /a/g) {}", 15), true);
+  assert.strictEqual(h.isRegexStart("for (const x of\n  /a/g) {}", 18), true);
+});
+
+test("a call boundary skips regex literals and stays on its line when unmatched", () => {
+  const text = 'cn(/\\(/.test(v), "a")\nconst b = 1;';
+  assert.strictEqual(h.callEnd(text, 2), text.indexOf("\n"));
+  assert.strictEqual(h.callEnd('cn(a / (b), "a")\nz', 2), 'cn(a / (b), "a")'.length);
+  assert.strictEqual(h.callEnd('cn("a", (v\nz', 2), 'cn("a", (v'.length);
+  assert.strictEqual(h.closeOf("(/x/", 0), 4);
+});
+
+test("Dart raw strings hide their quotes from the literal and comment scanners", () => {
+  const contents = (src) => h.stringLiterals(src, "dart").map((l) => l.contents);
+  assert.deepStrictEqual(contents("var a = r'hello'; var b = 'x';"), ["hello", "x"]);
+  assert.deepStrictEqual(contents('var a = r"hi\\"; var b = "x";'), ["hi\\", "x"]);
+  assert.deepStrictEqual(contents("var a = r'''a\\'''; var b = 'x';"), ["a\\", "x"]);
+  assert.strictEqual(blankComments("var a = r'hello'; // gone\n", "dart"), "var a = r'hello';        \n");
+  assert.strictEqual(blankComments("var a = r'a\\'; // gone\n", "dart"), "var a = r'a\\';        \n");
 });

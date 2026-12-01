@@ -683,6 +683,41 @@ test("a running batch the lost submission created is waited for and adopted", as
   });
 });
 
+test("a finished batch of the lost submission is adopted without waiting for a newer running batch", async () => {
+  await withTmp(async (tmp) => {
+    const server = batchServer({ dieAfterCreate: true });
+    await assert.rejects(batchRun(tmp, server), /socket hang up/);
+    server.dieAfterCreate = false;
+    server.store.set("batch_2", {
+      requests: [KEY(0), KEY(1)].map((k) => ({ custom_id: `${k}-ffffffffffffffff` })),
+      created_at: new Date().toISOString(),
+      open: 1000,
+    });
+    const result = await fastTimers(() => batchRun(tmp, server));
+    assert.strictEqual(server.created.length, 1, "the finished batch is adopted, not submitted again");
+    assert.strictEqual(result.labelled.size, 2);
+    assert.strictEqual(server.store.get("batch_2").open, 1000, "the running batch of another run is not waited for");
+  });
+});
+
+test("a batch of the lost submission that finishes later is adopted while an unrelated batch keeps running", async () => {
+  await withTmp(async (tmp) => {
+    const server = batchServer({ dieAfterCreate: true });
+    await assert.rejects(batchRun(tmp, server), /socket hang up/);
+    server.dieAfterCreate = false;
+    server.store.get("batch_1").open = 3;
+    server.store.set("batch_2", {
+      requests: [KEY(0), KEY(1)].map((k) => ({ custom_id: `${k}-ffffffffffffffff` })),
+      created_at: new Date().toISOString(),
+      open: 1000,
+    });
+    const result = await fastTimers(() => batchRun(tmp, server));
+    assert.strictEqual(server.created.length, 1);
+    assert.strictEqual(result.labelled.size, 2);
+    assert.ok(server.store.get("batch_2").open > 900, "the unrelated batch did not hold recovery back");
+  });
+});
+
 test("every request id carries the submission id and maps back to its key", async () => {
   await withTmp(async (tmp) => {
     const server = batchServer();

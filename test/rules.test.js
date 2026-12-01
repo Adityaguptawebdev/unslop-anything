@@ -273,3 +273,27 @@ test("a parenthesis inside a regex literal does not keep a log call open", () =>
   assert.deepStrictEqual(linesFor("oops-error", 'logger.error(\n  /\\(/,\n  "Oops",\n);\n', "a.ts"), []);
   assert.deepStrictEqual(linesFor("oops-error", 'logger.error(a / (b + c),\n  "Oops");\n', "a.ts"), []);
 });
+
+test("an identifier named of is a division operand, not a keyword before a regex", () => {
+  assert.deepStrictEqual(linesFor("oops-error", 'logger.error(of / n); const copy = "Oops";\n', "a.ts"), [1]);
+  assert.deepStrictEqual(linesFor("oops-error", 'logger.error(of / n);\nconst copy = "Oops";\n', "a.ts"), [2]);
+  assert.deepStrictEqual(linesFor("oops-error", 'logger.error(a, of / n);\nconst copy = "Oops";\n', "a.ts"), [2]);
+  assert.deepStrictEqual(linesFor("oops-error", 'logger.error(x.of / n);\nconst copy = "Oops";\n', "a.ts"), [2]);
+  assert.deepStrictEqual(linesFor("oops-error", 'logger.error(/[(]/g);\nconst copy = "Oops";\n', "a.ts"), [2]);
+});
+
+test("a regex literal in a class-name call does not widen the gradient scope to the rest of the file", () => {
+  const green = 'const a = cn(/\\(/.test(value), "bg-gradient-to-r", "from-green-600");\nconst b = "from-purple-600";\n';
+  assert.deepStrictEqual(linesFor("slop-gradient", green, "a.tsx"), []);
+  assert.deepStrictEqual(linesFor("slop-gradient", green.replace("green", "violet"), "a.tsx"), [1]);
+  assert.deepStrictEqual(linesFor("slop-gradient", 'const a = cn(/\\(/.test(value), "bg-gradient-to-r",\n  "from-violet-600");\n', "a.tsx"), [1]);
+  assert.deepStrictEqual(linesFor("slop-gradient", 'const a = cn("bg-gradient-to-r", "from-green-600", (v;\nconst b = "from-purple-600";\n', "a.tsx"), []);
+});
+
+test("nested cards after a Dart raw string are still found", () => {
+  const src = "final label = r'hello'; return Card(child: Card(child: Text(label)));\n";
+  assert.deepStrictEqual(linesFor("nested-cards", src, "a.dart"), [1]);
+  assert.deepStrictEqual(linesFor("nested-cards", src.replace(/'/g, '"'), "a.dart"), [1]);
+  assert.deepStrictEqual(linesFor("nested-cards", "final label = r'''hello''';\nreturn Card(child: Card(child: Text(label)));\n", "a.dart"), [2]);
+  assert.deepStrictEqual(linesFor("nested-cards", "final label = r'a\\'; return Card(child: Card(child: Text(label)));\n", "a.dart"), [1]);
+});

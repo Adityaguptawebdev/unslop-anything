@@ -332,7 +332,7 @@ function blankComments(text, stack) {
       }
     }
     if ((c === '"' && TRIPLE_QUOTE_STACKS.has(stack) && text.startsWith('"""', i)) || (c === "'" && stack === "dart" && text.startsWith("'''", i))) {
-      i = skipTripleQuoted(text, i, stack === "kotlin");
+      i = skipTripleQuoted(text, i, stack === "kotlin" || (stack === "dart" && dartRawQuote(text, i)));
       continue;
     }
     if (web && i >= frontmatterEnd) {
@@ -351,6 +351,12 @@ function blankComments(text, stack) {
       }
       if (c === "`" && !inRaw && !inTag && braces === 0) { i++; continue; }
     }
+    if (stack === "dart" && dartRawQuote(text, i)) {
+      let k = i + 1;
+      while (k < text.length && text[k] !== c && text[k] !== "\n") k++;
+      i = text[k] === c ? k + 1 : k;
+      continue;
+    }
     if (c === '"' || c === "`" || (c === "'" && stack !== "swift")) {
       // An apostrophe between letters is prose (JSX text such as Don't), not a string.
       if (c === "'" && /[A-Za-z]/.test(text[i - 1] || "") && /[A-Za-z]/.test(next || "")) { i++; continue; }
@@ -362,6 +368,10 @@ function blankComments(text, stack) {
 }
 
 const TRIPLE_QUOTE_STACKS = new Set(["swift", "kotlin", "dart"]);
+
+function dartRawQuote(text, i) {
+  return (text[i] === "'" || text[i] === '"') && text[i - 1] === "r" && !/[\w$]/.test(text[i - 2] || "");
+}
 
 function skipTripleQuoted(text, i, raw) {
   const closer = text.slice(i, i + 3);
@@ -379,7 +389,7 @@ function skipTripleQuoted(text, i, raw) {
 function stringLiterals(code, stack) {
   const literals = [];
   const quoteStart = (i) =>
-    !proseApostrophe(code, i) && (code[i] === '"' || code[i] === "'" || code[i] === "`");
+    (stack === "dart" && dartRawQuote(code, i)) || (!proseApostrophe(code, i) && (code[i] === '"' || code[i] === "'" || code[i] === "`"));
 
   const rawHashes = (i) => {
     if (stack !== "swift" || code[i] !== '"') return 0;
@@ -400,7 +410,7 @@ function stringLiterals(code, stack) {
       start: i,
       from: i + delimiter.length,
       closer: delimiter + "#".repeat(hashes),
-      escapes: hashes === 0 && !(triple && stack === "kotlin"),
+      escapes: hashes === 0 && !(triple && stack === "kotlin") && !(stack === "dart" && dartRawQuote(code, i)),
       interpolates: stack === "swift" && quote === '"' && hashes === 0,
       lineBound: !triple && hashes === 0 && quote !== "`",
     };
@@ -467,7 +477,12 @@ function isRegexStart(text, i) {
   // Not after <, > or }: those are JSX closing tags and text such as {a}/{b}.
   if ((text[j] === "+" || text[j] === "-") && text[j - 1] === text[j]) return false;
   if ("(,=:[!&|?{;+-*%~^".includes(text[j])) return true;
-  return /\b(?:return|typeof|case|do|else|in|of|void|yield|await)$/.test(text.slice(Math.max(0, j - 6), j + 1));
+  const tail = text.slice(Math.max(0, j - 6), j + 1);
+  if (/\b(?:return|typeof|case|do|else|in|void|yield|await)$/.test(tail)) return true;
+  if (!/(?<![\w$.])of$/.test(tail)) return false;
+  let k = j - 2;
+  while (k >= 0 && (text[k] === " " || text[k] === "\t" || text[k] === "\n")) k--;
+  return k >= 0 && /[\w$)\]}]/.test(text[k]);
 }
 
 // Index just past a regex literal starting at i (flags included). Stops at
@@ -809,7 +824,7 @@ function callStillOpen(text, open) {
 }
 
 // Index just past the bracket that closes the one at `open`.
-function closeIndex(text, open) {
+function closeIndex(text, open, regexes = false) {
   const pairs = { "(": ")", "{": "}", "[": "]" };
   const opener = text[open];
   const closer = pairs[opener];
@@ -821,6 +836,7 @@ function closeIndex(text, open) {
       if (c === "\\") i++;
       else if (c === quote || (c === "\n" && quote !== "`")) quote = null;
     } else if ((c === '"' || c === "'" || c === "`") && !proseApostrophe(text, i)) quote = c;
+    else if (regexes && c === "/" && isRegexStart(text, i)) i = skipRegex(text, i) - 1;
     else if (c === opener) depth++;
     else if (c === closer && --depth === 0) return i + 1;
   }
@@ -832,8 +848,11 @@ function closeOf(text, open) {
   return end < 0 ? text.length : end;
 }
 
-function callEnd(text, open) {
-  return closeOf(text, open);
+function callEnd(text, open, from = open) {
+  const end = closeIndex(text, open, true);
+  if (end >= 0) return end;
+  const eol = text.indexOf("\n", from);
+  return eol < 0 ? text.length : eol;
 }
 
 // The part of `rest` (the text after a gradient's constructor) during which
@@ -1358,7 +1377,7 @@ const rules = [
         const from = Math.max(0, m.index - 400);
         for (const c of matches(/\b(?:cn|cx|clsx|classnames|classNames|twMerge|twJoin)\s*\(/, code.slice(from, m.index))) {
           const open = from + c.index + c[0].length - 1;
-          const close = callEnd(code, open);
+          const close = callEnd(code, open, m.index + m[0].length);
           // The outermost call that holds the string: a nested clsx(...) keeps the outer stops.
           if (close > m.index) {
             scope = code.slice(open, close);

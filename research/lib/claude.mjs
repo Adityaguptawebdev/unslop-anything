@@ -52,20 +52,9 @@ function splitRequestId(id) {
   return at < 0 ? {} : { key: id.slice(0, at), submission: id.slice(at + 1) };
 }
 
-async function carriesSubmission(client, info, submission) {
-  let status = info.processing_status;
-  while (status !== "ended") {
-    log(`${info.id}: ${status}; waiting for it to end to see whether it is the submission that was not recorded`);
-    await sleep(60_000);
-    try {
-      status = (await client.messages.batches.retrieve(info.id)).processing_status;
-    } catch (err) {
-      if (err.status !== 404) throw err;
-      return false;
-    }
-  }
+async function carriesSubmission(client, id, submission) {
   try {
-    for await (const result of await client.messages.batches.results(info.id)) return splitRequestId(result.custom_id).submission === submission;
+    for await (const result of await client.messages.batches.results(id)) return splitRequestId(result.custom_id).submission === submission;
   } catch (err) {
     if (err.status !== 404) throw err;
   }
@@ -75,15 +64,36 @@ async function carriesSubmission(client, info, submission) {
 async function adoptPending(client, state) {
   const since = Date.parse(state.pending.at) - 5 * 60_000;
   const known = new Set(state.batches.map((b) => b.id));
+  let waiting = [];
   for await (const info of client.messages.batches.list({ limit: 100 })) {
     if (Date.parse(info.created_at) < since) break;
     if (known.has(info.id)) continue;
     const counts = Object.values(info.request_counts || {}).reduce((a, b) => a + b, 0);
-    if (counts !== state.pending.keys.length) continue;
-    if (!(await carriesSubmission(client, info, state.pending.id))) continue;
-    state.batches.push({ id: info.id, keys: state.pending.keys, submission: state.pending.id, status: info.processing_status });
-    log(`found ${info.id} on the server for ${counts} requests that were not recorded; not submitting them again`);
-    return;
+    if (counts === state.pending.keys.length) waiting.push(info);
+  }
+  while (waiting.length) {
+    const open = [];
+    for (const info of waiting) {
+      if (info.processing_status !== "ended") {
+        open.push(info);
+        continue;
+      }
+      if (!(await carriesSubmission(client, info.id, state.pending.id))) continue;
+      state.batches.push({ id: info.id, keys: state.pending.keys, submission: state.pending.id, status: info.processing_status });
+      log(`found ${info.id} on the server for ${state.pending.keys.length} requests that were not recorded; not submitting them again`);
+      return;
+    }
+    if (!open.length) return;
+    log(`${open.map((info) => info.id).join(", ")}: not ended; waiting to see whether one is the submission that was not recorded`);
+    await sleep(60_000);
+    waiting = [];
+    for (const info of open) {
+      try {
+        waiting.push(await client.messages.batches.retrieve(info.id));
+      } catch (err) {
+        if (err.status !== 404) throw err;
+      }
+    }
   }
 }
 
