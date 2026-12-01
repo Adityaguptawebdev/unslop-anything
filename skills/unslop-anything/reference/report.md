@@ -65,7 +65,7 @@ Not checked
 - <anything you could not verify, always including performance unless profiled>
 ```
 
-Leave out empty sections, except Not checked.
+Leave out empty sections, except Not checked. A `scan` is not scored: leave out the Score line.
 
 If the screen is healthy, the verdict says so and the report is short. A report that invents problems to fill its sections is its own kind of slop.
 
@@ -83,4 +83,8 @@ List what changed by screen. Capture before and after screenshots of the same sc
 
 ## Saving the visit
 
-Write the report to `.unslop-anything/visits/<YYYY-MM-DD-HHmm>-<scope>.md`, with the local time in 24-hour form and the scope as a short slug of the screens ("home", "checkout-flow"). If that file already exists, add `-2`, `-3`, and so on before `.md`; never overwrite a visit. File names sort by time, so `follow-up` reads the last file for the same scope in name order and adds a line per dimension: `Task path 2 -> 3`. Skip saving if `.unslop-anything/chart.md` says `visits: off`.
+Write the report to `.unslop-anything/visits/<YYYY-MM-DD-HHmm>-<scope>.md`, with the local time in 24-hour form and the scope as a short slug of the screens ("home", "checkout-flow"). If that file already exists, add `-2`, `-3`, and so on before `.md`; never overwrite a visit. Skip saving if `.unslop-anything/chart.md` says `Visits: off`.
+
+`follow-up` finds the last visit for a scope by reading the names, not by sorting them as text: `-` sorts before `.`, so `-2.md` would sort before `.md`, and `-10` before `-2`. A visit name is the 15-character timestamp, a dash, the scope, and an optional counter (`-2`). The scope must match exactly, so `home` does not match `my-home`. Take the latest timestamp; for equal timestamps, the highest counter, with no counter counting as 1. With no scope named, take the newest visit of any scope. Do not end a scope slug in a number, because it would be read as a counter. Local time can repeat or step back when the clocks change; when the order looks wrong, trust the file's modified time.
+
+Then add a line per dimension: `Task path 2 -> 3`.

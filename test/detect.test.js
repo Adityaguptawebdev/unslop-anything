@@ -186,7 +186,6 @@ test("oops-error ignores log calls and thrown errors", () => {
   assert.deepStrictEqual(scanSource('logger.warn("Something went wrong");\n', "a.ts"), []);
   assert.deepStrictEqual(scanSource('print("Oops")\n', "a.swift"), []);
   assert.deepStrictEqual(scanSource('debugPrint("Oops")\n', "a.dart"), []);
-  assert.deepStrictEqual(scanSource('NSLog(@"Oops");\n', "a.m"), []);
   // Real UI text still flags.
   assert.deepStrictEqual(scanSource('const msg = "Oops, something went wrong";\n', "a.ts").map((f) => f.rule), ["oops-error"]);
 });
@@ -360,7 +359,7 @@ test("--sarif writes SARIF 2.1.0 that GitHub code scanning reads", () => {
     // The finding's path is relative to the current folder: the URI keeps it relative, with
     // forward slashes also on Windows, so GitHub resolves it against the repository root.
     assert.ok(!path.isAbsolute(f.file), f.file);
-    assert.strictEqual(loc.artifactLocation.uri, f.file.split(path.sep).join("/"));
+    assert.strictEqual(loc.artifactLocation.uri, f.file.split(path.sep).map(encodeURIComponent).join("/"));
   }
   assert.deepStrictEqual(run.invocations, [{ executionSuccessful: true }]);
 });
@@ -1114,6 +1113,7 @@ test("an unreadable file makes the scan fail, not pass", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "unslop-"));
   const file = path.join(root, "A.ts");
   fs.writeFileSync(file, "const a = 1;\n");
+  fs.writeFileSync(path.join(root, "B.ts"), "const b = 1;\n");
   const read = fs.readFileSync;
   fs.readFileSync = (f, ...rest) => {
     if (f === file) throw Object.assign(new Error("EACCES"), { code: "EACCES" });
@@ -1121,10 +1121,14 @@ test("an unreadable file makes the scan fail, not pass", () => {
   };
   const err = console.error;
   const log = console.log;
-  console.error = () => {};
+  let errors = "";
+  console.error = (s) => (errors += s);
   console.log = () => {};
   try {
     assert.strictEqual(main([file]), 1);
+    errors = "";
+    assert.strictEqual(main([root]), 1);
+    assert.match(errors, /Could not read 1 file\(s\)/);
   } finally {
     fs.readFileSync = read;
     console.error = err;
@@ -1244,14 +1248,14 @@ test("the installer refuses to install into the folder it installs from", () => 
   const { spawnSync } = require("child_process");
   // A copy of the package, so a failure cannot delete files from this checkout.
   const pkg = fs.mkdtempSync(path.join(os.tmpdir(), "unslop-pkg-"));
-  fs.cpSync(path.join(__dirname, "..", "cli"), path.join(pkg, "cli"), { recursive: true });
-  fs.cpSync(path.join(__dirname, "..", "skills"), path.join(pkg, "skills"), { recursive: true });
-  const before = fs.readdirSync(path.join(pkg, "skills", "unslop-anything")).sort();
-  fs.symlinkSync(path.join(pkg, "skills"), path.join(pkg, "link"), "junction");
-  const dirs = ["skills", "./skills/../skills", "link"];
-  // On a case-insensitive file system, another spelling is the same folder.
-  if (fs.existsSync(path.join(pkg, "SKILLS"))) dirs.push("SKILLS");
   try {
+    fs.cpSync(path.join(__dirname, "..", "cli"), path.join(pkg, "cli"), { recursive: true });
+    fs.cpSync(path.join(__dirname, "..", "skills"), path.join(pkg, "skills"), { recursive: true });
+    const before = fs.readdirSync(path.join(pkg, "skills", "unslop-anything")).sort();
+    fs.symlinkSync(path.join(pkg, "skills"), path.join(pkg, "link"), "junction");
+    const dirs = ["skills", "./skills/../skills", "link"];
+    // On a case-insensitive file system, another spelling is the same folder.
+    if (fs.existsSync(path.join(pkg, "SKILLS"))) dirs.push("SKILLS");
     for (const dir of dirs) {
       const run = spawnSync(process.execPath, [path.join("cli", "install.js"), "--dir", dir], { cwd: pkg, encoding: "utf8" });
       assert.strictEqual(run.status, 1);

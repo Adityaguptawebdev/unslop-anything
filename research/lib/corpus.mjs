@@ -9,7 +9,8 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { DATA, dataPath, readJson, readJsonlGz } from "./util.mjs";
+import { createHash } from "node:crypto";
+import { DATA, dataPath, readJson, readJsonlGz, writeJson } from "./util.mjs";
 
 const metaFile = (app) => path.join(DATA, "raw", app.platform, `${app.id}.meta.json`);
 
@@ -30,4 +31,24 @@ export function corpusRows(app) {
 
 export function corpusApps() {
   return readJson(dataPath("apps.json")).apps.filter(inCorpusApp);
+}
+
+export function corpusFingerprint() {
+  const h = createHash("sha1");
+  for (const app of corpusApps()) h.update(`${app.platform}:${app.id}:${readJson(metaFile(app)).kept}\n`);
+  return h.digest("hex");
+}
+
+export function stampCorpus(stage, fingerprint) {
+  const file = dataPath("manifest.json");
+  writeJson(file, { ...readJson(file, {}), [stage]: fingerprint });
+}
+
+export function requireCurrentCorpus(stages) {
+  const stamps = readJson(dataPath("manifest.json"), {});
+  const now = corpusFingerprint();
+  for (const [stage, script] of Object.entries(stages)) {
+    if (!stamps[stage]) throw new Error(`data/manifest.json has no stamp for ${stage}: run ${script}`);
+    if (stamps[stage] !== now) throw new Error(`${stage} was built from a different corpus than the one on disk now: run ${script} again`);
+  }
 }
