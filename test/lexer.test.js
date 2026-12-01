@@ -197,3 +197,45 @@ test("bounded look-aheads give the same answers on ordinary input", () => {
   assert.strictEqual(h.containingTagName('<img src="a" alt="b" />', 12), "img");
   assert.strictEqual(h.blankComments("<!-- a --><p>b</p><!-- c -->", "web"), `${" ".repeat(10)}<p>b</p>${" ".repeat(10)}`);
 });
+
+test("a Flutter color call cut off by the look-ahead window is not read as complete", () => {
+  const head = "Color.fromARGB(255, 124, 58,";
+  const cut = head + " ".repeat(14 + 498 - head.length) + "237)";
+  assert.strictEqual(cut.indexOf("237"), 14 + 498);
+  assert.deepStrictEqual(h.flutterColors(cut), []);
+  assert.deepStrictEqual(h.flutterColors(head + " ".repeat(200) + "237)"), ["7C3AED"]);
+});
+
+test("a parameter shadows its name across a multi-line arrow expression", () => {
+  const rest = ';\nrows.forEach(g => ready\n  ? g.addColorStop(0, "#7c3aed")\n  : null);\ng.addColorStop(1, "#1f2937");\n';
+  const region = h.bindingRegion(rest, "g");
+  assert.ok(!region.includes("#7c3aed"));
+  assert.ok(region.includes("#1f2937"));
+  assert.strictEqual(region.length, rest.length);
+  const chained = ';\nrows.forEach(g => items\n  .filter(Boolean)\n  .map(() => g.addColorStop(0, "#7c3aed")));\ng.addColorStop(1, "#1f2937");\n';
+  assert.ok(!h.bindingRegion(chained, "g").includes("#7c3aed"));
+  const trailing = ';\nrows.forEach(g => ready &&\n  g.addColorStop(0, "#7c3aed"));\ng.addColorStop(1, "#1f2937");\n';
+  assert.ok(!h.bindingRegion(trailing, "g").includes("#7c3aed"));
+  const statement = ';\nrows.forEach(g => use(g));\ng.addColorStop(1, "#1f2937");\n';
+  assert.ok(h.bindingRegion(statement, "g").includes("#1f2937"));
+});
+
+test("a backtick in page text is not a template literal, so the next HTML comment is still blanked", () => {
+  const image = '<img src="a.png">';
+  const page = (text) => `${text}\n<!-- ${image} -->\n<img src="b.png">\n`;
+  const imgLines = (html, file = "a.html") => rulesAt(html, file, "img-no-alt");
+  assert.deepStrictEqual(imgLines(page("<p>Press the ` key</p>")), [3]);
+  assert.deepStrictEqual(imgLines(page("<p>Press the ` key</p>"), "a.vue"), [3]);
+  assert.deepStrictEqual(imgLines(page("<p>Press the ` key</p>"), "a.svelte"), [3]);
+  const blanked = blankComments(page("<p>a ` b</p>"), "web");
+  assert.ok(!blanked.includes("a.png"));
+  assert.strictEqual(blankComments(blanked, "web"), blanked);
+  const kept = [
+    "<script>\nconst t = `\n<!-- x -->\n`;\n</script>\n",
+    "<script>const t = `x`;</script>\n<!-- y -->\n<script>\nconst t = `\n<!-- x -->\n`;\n</script>\n",
+    '<div title={`\n<!-- x -->\n`}></div>\n',
+    "<p>{`\n<!-- x -->\n`}</p>\n",
+    "---\nconst t = `\n<!-- x -->\n`;\n---\n<p>a</p>\n",
+  ];
+  for (const html of kept) assert.ok(blankComments(html, "web").includes("<!-- x -->"), html);
+});

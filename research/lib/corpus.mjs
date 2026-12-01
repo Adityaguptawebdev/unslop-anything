@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import { DATA, dataPath, readJson, readJsonlGz, writeJson } from "./util.mjs";
 
 const metaFile = (app) => path.join(DATA, "raw", app.platform, `${app.id}.meta.json`);
+const rowsFile = (app) => path.join(DATA, "raw", app.platform, `${app.id}.jsonl.gz`);
 
 // An app is in the corpus when its collection finished with no failed pass.
 export function completeMeta(meta) {
@@ -26,7 +27,7 @@ export function inCorpusApp(app) {
 
 export function corpusRows(app) {
   if (!inCorpusApp(app)) return [];
-  return readJsonlGz(path.join(DATA, "raw", app.platform, `${app.id}.jsonl.gz`));
+  return readJsonlGz(rowsFile(app));
 }
 
 export function corpusApps() {
@@ -35,7 +36,10 @@ export function corpusApps() {
 
 export function corpusFingerprint() {
   const h = createHash("sha1");
-  for (const app of corpusApps()) h.update(`${app.platform}:${app.id}:${readJson(metaFile(app)).kept}\n`);
+  for (const app of corpusApps()) {
+    const rows = createHash("sha1").update(fs.readFileSync(rowsFile(app))).digest("hex");
+    h.update(`${app.platform}:${app.id}:${readJson(metaFile(app)).kept}:${rows}\n`);
+  }
   return h.digest("hex");
 }
 

@@ -101,7 +101,22 @@ function sameFile(a, b) {
   }
 }
 
-function overlapsSkill(dest) {
+function resolveExisting(p) {
+  const rest = [];
+  for (;;) {
+    try {
+      return path.join(fs.realpathSync(p), ...rest.slice().reverse());
+    } catch {
+      const parent = path.dirname(p);
+      if (parent === p) return path.join(p, ...rest.slice().reverse());
+      rest.push(path.basename(p));
+      p = parent;
+    }
+  }
+}
+
+function overlapsSkill(lexicalDest) {
+  const dest = resolveExisting(lexicalDest);
   for (let p = dest; ; p = path.dirname(p)) {
     if (sameFile(p, skill)) return true;
     if (path.dirname(p) === p) break;

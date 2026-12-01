@@ -246,3 +246,30 @@ test("unvirtualized-list in Dart leaves horizontal scrollers and handler loops a
   assert.deepStrictEqual(rule("SingleChildScrollView(child: Column(children: [SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: chips.map((c) => Chip()).toList())), Text('x')]))"), []);
   assert.deepStrictEqual(rule("SingleChildScrollView(child: Column(children: [SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [Chip()])), ...items.map((i) => Row())]))"), [1]);
 });
+
+test("a ScrollView tag inside a string is not a nested container", () => {
+  const rows = (open) => `export function A({ items }) {\n  return (\n    <ScrollView>\n      {${open}}\n      {items.map(renderRow)}\n    </ScrollView>\n  );\n}\n`;
+  for (const literal of ['"<ScrollView>"', "'<ScrollView>'", '`<ScrollView>`', 'cond && "<ScrollView>"']) {
+    const found = scanSource(rows(literal), "a.tsx").filter((f) => f.rule === "unvirtualized-list");
+    assert.deepStrictEqual(found.map((f) => f.line), [3], literal);
+  }
+  assert.deepStrictEqual(scanSource(rows("cond && '<ScrollView horizontal>'"), "a.tsx").filter((f) => f.rule === "unvirtualized-list").map((f) => f.line), [3]);
+});
+
+test("a long string that mentions useReducedMotion is not a fallback", () => {
+  const long = `${"x".repeat(2500)} useReducedMotion()`;
+  const src = `const note = "${long}";\nconst el = <div className="animate-bounce" />;\n`;
+  assert.deepStrictEqual(linesFor("reduced-motion", src, "a.tsx"), [2]);
+  assert.deepStrictEqual(linesFor("reduced-motion", src.replace(/"/g, "'"), "a.tsx"), [2]);
+  assert.deepStrictEqual(linesFor("reduced-motion", `const note = \`${long}\`;\nconst el = <div className="animate-bounce" />;\n`, "a.tsx"), [2]);
+  assert.deepStrictEqual(linesFor("reduced-motion", `const reduce = useReducedMotion();\nconst el = <div className="animate-bounce" />;\n`, "a.tsx"), []);
+  assert.deepStrictEqual(linesFor("reduced-motion", `<p>don't</p>\nconst reduce = useReducedMotion();\nconst el = <div className="animate-bounce" />;\n`, "a.tsx"), []);
+});
+
+test("a parenthesis inside a regex literal does not keep a log call open", () => {
+  assert.deepStrictEqual(linesFor("oops-error", 'logger.error(/\\(/);\nconst copy = "Oops";\n', "a.ts"), [2]);
+  assert.deepStrictEqual(linesFor("oops-error", 'logger.error(/\\(/); const copy = "Oops";\n', "a.ts"), [1]);
+  assert.deepStrictEqual(linesFor("oops-error", 'logger.error(/[(]/g);\nconst copy = "Oops";\n', "a.ts"), [2]);
+  assert.deepStrictEqual(linesFor("oops-error", 'logger.error(\n  /\\(/,\n  "Oops",\n);\n', "a.ts"), []);
+  assert.deepStrictEqual(linesFor("oops-error", 'logger.error(a / (b + c),\n  "Oops");\n', "a.ts"), []);
+});

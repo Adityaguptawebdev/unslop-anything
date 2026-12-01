@@ -61,6 +61,16 @@ test("a reason after the marker does not turn it into a rule id", () => {
   assert.deepStrictEqual(clickLines(`${DIV} // unslop-anything-ignore -- legacy\n`, "a.tsx"), []);
 });
 
+test("a marker followed by something that is not a rule id silences nothing", () => {
+  assert.deepStrictEqual(clickLines(`${DIV} <!-- unslop-anything-ignore 123 -->\n`), [1]);
+  assert.deepStrictEqual(clickLines(`${DIV} // unslop-anything-ignore 123\n`, "a.tsx"), [1]);
+  assert.deepStrictEqual(clickLines(`${DIV} <!-- unslop-anything-ignore 123 -- legacy -->\n`), [1]);
+  assert.deepStrictEqual(clickLines(`${DIV} <!-- unslop-anything-ignore_all -->\n`), [1]);
+  assert.deepStrictEqual(clickLines(`${DIV} {/* unslop-anything-ignore */}\n`, "a.tsx"), []);
+  assert.deepStrictEqual(clickLines(`${DIV} /* unslop-anything-ignore */\n`, "a.tsx"), []);
+  assert.deepStrictEqual(clickLines(`${DIV} # unslop-anything-ignore  \n`, "a.tsx"), []);
+});
+
 test("rule ids can be separated by spaces or commas", () => {
   assert.deepStrictEqual(clickLines(`${DIV} <!-- unslop-anything-ignore emoji-icon clickable-div -->\n`), []);
   assert.deepStrictEqual(clickLines(`${DIV} <!-- unslop-anything-ignore emoji-icon, clickable-div -->\n`), []);
@@ -78,6 +88,25 @@ test("a file given twice or through overlapping targets is scanned once", () => 
     assert.deepStrictEqual(twice.findings, once.findings);
     assert.strictEqual(overlap.filesScanned, 1);
     assert.deepStrictEqual(overlap.findings, once.findings);
+  });
+});
+
+test("a file ignored under one target's config is still reported under another's", () => {
+  const files = {
+    ".unslop-anything/config.json": JSON.stringify({ ignoreRules: ["clickable-div"] }),
+    "child/.unslop-anything/config.json": JSON.stringify({ ignoreRules: [] }),
+    "child/a.html": DIV + "\n",
+  };
+  withTree(files, (root) => {
+    const child = path.join(root, "child");
+    for (const targets of [[root, child], [child, root]]) {
+      const run = scan(targets);
+      assert.strictEqual(run.filesScanned, 1);
+      assert.deepStrictEqual(run.findings.map((f) => f.rule), ["clickable-div"]);
+    }
+    const twice = scan([child, path.join(child, "a.html")]);
+    assert.strictEqual(twice.filesScanned, 1);
+    assert.strictEqual(twice.findings.length, 1);
   });
 });
 
@@ -252,7 +281,7 @@ test("output order is by code unit, not by locale", () => {
     const files = scan([root]).findings.map((f) => path.basename(f.file));
     assert.deepStrictEqual(files, ["Bar.html", "Zed.html", "aa.html"]);
     const text = capture(() => main([root]));
-    const order = [...text.stdout.matchAll(/^(?:.*\/)?(Bar|Zed|aa)\.html$/gm)].map((m) => m[1]);
+    const order = [...text.stdout.matchAll(/^(?:.*[\\/])?(Bar|Zed|aa)\.html$/gm)].map((m) => m[1]);
     assert.deepStrictEqual(order, ["Bar", "Zed", "aa"]);
   });
 });
@@ -300,6 +329,20 @@ test("a repeated --sarif file is an error", () => {
   });
 });
 
+test("a repeated --sarif is an error even without a file", () => {
+  withTree({ "a.html": DIV + "\n" }, (root) => {
+    for (const args of [[root, "--sarif", "--sarif"], [root, "--sarif", "--sarif", "two.sarif"], [root, "--sarif", "one.sarif", "--sarif"]]) {
+      const out = capture(() => main(args));
+      assert.strictEqual(out.code, 1, args.join(" "));
+      assert.match(out.stderr, /--sarif/);
+      assert.strictEqual(out.stdout, "");
+    }
+    const once = capture(() => main([root, "--sarif"]));
+    assert.strictEqual(once.code, 2);
+    assert.strictEqual(JSON.parse(once.stdout).version, "2.1.0");
+  });
+});
+
 test("an unknown single-dash option is an error, not a path", () => {
   withTree({ "a.html": DIV + "\n" }, (root) => {
     const run = detect(["-v", root], root);
@@ -336,6 +379,25 @@ test("a SARIF file that cannot be written reports an error and leaves no tempora
     assert.strictEqual(out.code, 1);
     assert.match(out.stderr, /Could not write/);
     assert.deepStrictEqual(fs.readdirSync(root).sort(), ["a.html"]);
+  });
+});
+
+test("a failed cleanup does not hide why the SARIF file could not be written", () => {
+  withTree({ "a.html": DIV + "\n" }, (root) => {
+    const target = path.join(root, "missing", "out.sarif");
+    const real = fs.rmSync;
+    fs.rmSync = () => {
+      throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+    };
+    let out;
+    try {
+      out = capture(() => main([path.join(root, "a.html"), "--sarif", target]));
+    } finally {
+      fs.rmSync = real;
+    }
+    assert.strictEqual(out.code, 1);
+    assert.match(out.stderr, /^Could not write .*out\.sarif: ENOENT/);
+    assert.doesNotMatch(out.stderr, /\.tmp/);
   });
 });
 

@@ -3,7 +3,7 @@
 // file, so a restart never pays for the same review twice.
 
 import fs from "node:fs";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import { MODEL } from "../config.mjs";
 import { SCHEMA, SYSTEM, userMessage, THEME_IDS } from "./taxonomy.mjs";
@@ -45,6 +45,33 @@ export function parseLabel(message) {
   return { english: !!label.english, complaint: !!label.complaint, themes, primary: label.primary };
 }
 
+const requestId = (key, submission) => `${key}-${submission}`;
+
+function splitRequestId(id) {
+  const at = String(id).lastIndexOf("-");
+  return at < 0 ? {} : { key: id.slice(0, at), submission: id.slice(at + 1) };
+}
+
+async function carriesSubmission(client, info, submission) {
+  let status = info.processing_status;
+  while (status !== "ended") {
+    log(`${info.id}: ${status}; waiting for it to end to see whether it is the submission that was not recorded`);
+    await sleep(60_000);
+    try {
+      status = (await client.messages.batches.retrieve(info.id)).processing_status;
+    } catch (err) {
+      if (err.status !== 404) throw err;
+      return false;
+    }
+  }
+  try {
+    for await (const result of await client.messages.batches.results(info.id)) return splitRequestId(result.custom_id).submission === submission;
+  } catch (err) {
+    if (err.status !== 404) throw err;
+  }
+  return false;
+}
+
 async function adoptPending(client, state) {
   const since = Date.parse(state.pending.at) - 5 * 60_000;
   const known = new Set(state.batches.map((b) => b.id));
@@ -53,7 +80,8 @@ async function adoptPending(client, state) {
     if (known.has(info.id)) continue;
     const counts = Object.values(info.request_counts || {}).reduce((a, b) => a + b, 0);
     if (counts !== state.pending.keys.length) continue;
-    state.batches.push({ id: info.id, keys: state.pending.keys, status: info.processing_status });
+    if (!(await carriesSubmission(client, info, state.pending.id))) continue;
+    state.batches.push({ id: info.id, keys: state.pending.keys, submission: state.pending.id, status: info.processing_status });
     log(`found ${info.id} on the server for ${counts} requests that were not recorded; not submitting them again`);
     return;
   }
@@ -64,7 +92,9 @@ export async function runBatches({ items, effort, stateFile, outFile, client = n
   const changed = `${outFile} and ${stateFile} were made with other settings (model, effort, instructions or themes changed); delete them to label again with the current settings`;
   const state = readJson(stateFile, { batches: [] });
   assertKeys(state.batches.flatMap((b) => b.keys.map((key) => ({ key }))), stateFile);
-  if (state.batches.length && state.params !== params) throw new Error(`${stateFile}: ${changed}`);
+  const unnamed = (state.pending && !state.pending.id) || state.batches.some((b) => b.status !== "collected" && !b.submission);
+  if (unnamed) throw new Error(`${stateFile} was written by an older version, before requests carried a submission id, and holds submissions that cannot be matched safely: let that version collect them, or delete ${stateFile} (anything still running is then paid for again)`);
+  if ((state.batches.length || state.pending) && state.params !== params) throw new Error(`${stateFile}: ${changed}`);
   state.params = params;
   const labelled = new Map();
   if (fs.existsSync(outFile)) {
@@ -86,12 +116,13 @@ export async function runBatches({ items, effort, stateFile, outFile, client = n
   const todo = items.filter((it) => !labelled.has(it.key) && !submitted.has(it.key));
   for (let i = 0; i < todo.length; i += CHUNK) {
     const chunk = todo.slice(i, i + CHUNK);
-    state.pending = { at: new Date().toISOString(), keys: chunk.map((it) => it.key) };
+    const submission = randomBytes(8).toString("hex");
+    state.pending = { at: new Date().toISOString(), id: submission, keys: chunk.map((it) => it.key) };
     writeJson(stateFile, state);
     const batch = await client.messages.batches.create({
-      requests: chunk.map((it) => ({ custom_id: it.key, params: requestParams(it.review, effort) })),
+      requests: chunk.map((it) => ({ custom_id: requestId(it.key, submission), params: requestParams(it.review, effort) })),
     });
-    state.batches.push({ id: batch.id, keys: chunk.map((it) => it.key), status: batch.processing_status });
+    state.batches.push({ id: batch.id, keys: chunk.map((it) => it.key), submission, status: batch.processing_status });
     delete state.pending;
     writeJson(stateFile, state);
     log(`submitted ${batch.id} with ${chunk.length} requests`);
@@ -133,8 +164,8 @@ export async function runBatches({ items, effort, stateFile, outFile, client = n
       let failed = 0;
       const asked = new Set(b.keys);
       for await (const result of results) {
-        const key = result.custom_id;
-        if (!asked.has(key)) continue;
+        const { key, submission } = splitRequestId(result.custom_id);
+        if (submission !== b.submission || !asked.has(key)) continue;
         if (result.result.type !== "succeeded") {
           failed++;
           continue;

@@ -24,8 +24,8 @@ function packageCopy() {
   return pkg;
 }
 
-function install(args, { home, cwd, pkg } = {}) {
-  const env = { ...process.env, HOME: home, USERPROFILE: home };
+function install(args, { home, cwd, pkg, env: extra } = {}) {
+  const env = { ...process.env, HOME: home, USERPROFILE: home, ...extra };
   return spawnSync(process.execPath, [path.join(pkg || root, "cli", "install.js"), ...args], { env, cwd, encoding: "utf8" });
 }
 
@@ -234,6 +234,90 @@ test("--dir inside the skill folder, or around it, is refused and the package is
     }
   } finally {
     rmAll(outer);
+  }
+});
+
+test("--dir behind a link into, onto or above the skill folder is refused and the package is untouched", () => {
+  const outer = tmp("unslop-outer-");
+  const aliases = tmp("unslop-alias-");
+  const pkg = path.join(outer, "unslop-anything");
+  try {
+    fs.mkdirSync(pkg);
+    fs.cpSync(path.join(root, "cli"), path.join(pkg, "cli"), { recursive: true });
+    fs.cpSync(path.join(root, "skills"), path.join(pkg, "skills"), { recursive: true });
+    const skillCopy = path.join(pkg, "skills", "unslop-anything");
+    const targets = {
+      inside: path.join(skillCopy, "reference"),
+      onto: skillCopy,
+      above: outer,
+    };
+    const before = snapshot(pkg);
+    const home = tmp("unslop-home-");
+    try {
+      for (const [name, target] of Object.entries(targets)) {
+        const link = path.join(aliases, name);
+        fs.symlinkSync(target, link, "junction");
+        for (const dir of name === "above" ? [link] : [link, path.join(link, "new-folder")]) {
+          const run = install(["--dir", dir], { home, pkg });
+          assert.strictEqual(run.status, 1, dir);
+          assert.match(run.stderr, /nothing to install/, dir);
+          assert.deepStrictEqual(snapshot(pkg), before, dir);
+        }
+      }
+    } finally {
+      rmAll(home);
+    }
+  } finally {
+    rmAll(outer, aliases);
+  }
+});
+
+test("a symlinked home folder and a symlinked skills base still install", () => {
+  const real = tmp("unslop-real-");
+  const aliases = tmp("unslop-alias-");
+  try {
+    const home = path.join(aliases, "home");
+    fs.symlinkSync(real, home, "junction");
+    const elsewhere = path.join(real, "elsewhere");
+    fs.mkdirSync(elsewhere);
+    fs.symlinkSync(elsewhere, path.join(real, ".claude"), "junction");
+    assert.strictEqual(install(["--agent", "claude"], { home }).status, 0);
+    assert.ok(fs.existsSync(path.join(elsewhere, "skills", "unslop-anything", "SKILL.md")));
+    const run = install(["--dir", path.join(home, "other", "skills")], { home });
+    assert.strictEqual(run.status, 0, run.stderr);
+    assert.ok(fs.existsSync(path.join(real, "other", "skills", "unslop-anything", "SKILL.md")));
+  } finally {
+    rmAll(real, aliases);
+  }
+});
+
+test("a failure while moving the new copy into place restores the installed skill and exits 1", () => {
+  const pkg = packageCopy();
+  const home = tmp("unslop-home-");
+  const hook = tmp("unslop-hook-");
+  try {
+    const dest = path.join(home, ".claude", "skills", "unslop-anything");
+    assert.strictEqual(install(["--agent", "claude"], { home, pkg }).status, 0);
+    fs.writeFileSync(path.join(dest, "my-notes.md"), "mine");
+    const before = snapshot(dest);
+    const preload = path.join(hook, "fail-rename.js");
+    fs.writeFileSync(preload, `
+const fs = require("fs");
+const rename = fs.renameSync;
+fs.renameSync = (from, to) => {
+  if (/\\.unslop-anything-/.test(from) && !/\\.old\\d+$/.test(from)) {
+    throw Object.assign(new Error("EIO: i/o error, rename '" + from + "' -> '" + to + "'"), { code: "EIO" });
+  }
+  return rename(from, to);
+};
+`);
+    const run = install(["--agent", "claude"], { home, pkg, env: { NODE_OPTIONS: `--require=${preload}` } });
+    assert.strictEqual(run.status, 1);
+    assert.match(run.stderr, /EIO/);
+    assert.deepStrictEqual(snapshot(dest), before);
+    assert.deepStrictEqual(fs.readdirSync(path.join(home, ".claude", "skills")), ["unslop-anything"]);
+  } finally {
+    rmAll(pkg, home, hook);
   }
 });
 

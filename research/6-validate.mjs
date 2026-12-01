@@ -120,7 +120,11 @@ async function main() {
       },
     ]),
   );
-  const high = new Map(readJsonlGz(dataPath("validation", "labels-high.jsonl.gz")).map((l) => [l.key, l]));
+  const highFile = dataPath("validation", "labels-high.jsonl.gz");
+  const highRows = readJsonlGz(highFile);
+  assertKeys(highRows, highFile);
+  if (highRows.some((l) => l.params !== paramsFingerprint(VALIDATION_EFFORT))) throw new Error(`${highFile} was not made with the current settings at effort ${VALIDATION_EFFORT}; delete it and validation/state.json, then run 6-validate.mjs without --score to label again before scoring`);
+  const high = new Map(highRows.map((l) => [l.key, l]));
   const keys = [...human.keys()].filter((k) => labels.has(k));
   writeJson(`${RESULTS}/validation-human.json`, {
     humanLabelled: keys.length,

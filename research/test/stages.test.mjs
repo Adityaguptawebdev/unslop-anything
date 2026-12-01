@@ -355,10 +355,16 @@ function okMessage(text = labelText()) {
   return { stop_reason: "end_turn", usage: { input_tokens: 100, output_tokens: 10 }, content: [{ type: "text", text }] };
 }
 
+const keyOf = (id) => (id.includes("-") ? id.slice(0, id.lastIndexOf("-")) : id);
+
 function batchServer({ failKeys = new Set(), dieAfterCreate = false, dieBeforeCreate = false, goneIds = new Set() } = {}) {
   const store = new Map();
   const created = [];
   const gone = (id) => Object.assign(new Error(`404 ${id}`), { status: 404 });
+  const counts = (b) => {
+    const n = b.requests.length;
+    return b.open > 0 ? { processing: n, succeeded: 0, errored: 0, canceled: 0, expired: 0 } : { processing: 0, succeeded: n, errored: 0, canceled: 0, expired: 0 };
+  };
   const server = {
     failKeys,
     created,
@@ -372,27 +378,31 @@ function batchServer({ failKeys = new Set(), dieAfterCreate = false, dieBeforeCr
           create: async ({ requests }) => {
             if (server.dieBeforeCreate) throw new Error("connection refused");
             const id = `batch_${store.size + 1}`;
-            store.set(id, { requests, created_at: new Date().toISOString() });
-            created.push(requests.map((r) => r.custom_id));
+            store.set(id, { requests, created_at: new Date().toISOString(), open: 0 });
+            created.push(requests.map((r) => keyOf(r.custom_id)));
             if (server.dieAfterCreate) throw new Error("socket hang up");
             return { id, processing_status: "in_progress" };
           },
           retrieve: async (id) => {
             if (server.goneIds.has(id)) throw gone(id);
-            const n = store.get(id).requests.length;
-            return { id, processing_status: "ended", request_counts: { processing: 0, succeeded: n, errored: 0, canceled: 0, expired: 0 } };
+            const b = store.get(id);
+            if (b.open > 0) b.open--;
+            return { id, processing_status: b.open > 0 ? "in_progress" : "ended", request_counts: counts(b) };
           },
-          results: async (id) =>
-            (async function* () {
-              for (const r of store.get(id).requests) {
-                if (server.failKeys.has(r.custom_id)) yield { custom_id: r.custom_id, result: { type: "errored" } };
+          results: async (id) => {
+            const b = store.get(id);
+            if (b.open > 0) throw new Error(`${id} has not ended`);
+            return (async function* () {
+              for (const r of b.requests) {
+                if (server.failKeys.has(keyOf(r.custom_id))) yield { custom_id: r.custom_id, result: { type: "errored" } };
                 else yield { custom_id: r.custom_id, result: { type: "succeeded", message: okMessage() } };
               }
-            })(),
+            })();
+          },
           list: () =>
             (async function* () {
               for (const [id, b] of [...store].reverse()) {
-                yield { id, created_at: b.created_at, processing_status: "in_progress", request_counts: { processing: b.requests.length, succeeded: 0, errored: 0, canceled: 0, expired: 0 } };
+                yield { id, created_at: b.created_at, processing_status: b.open > 0 ? "in_progress" : "ended", request_counts: counts(b) };
               }
             })(),
         },
@@ -441,6 +451,33 @@ test("every saved label records the settings that made it", async () => {
   });
 });
 
+
+test("--score refuses high effort labels that were made with other settings or old keys", () => {
+  withTmp((tmp) => {
+    const sample = [{ key: KEY(1), review: { id: "a1", platform: "apple", rating: 1, title: "", text: "t" }, platform: "apple" }];
+    util.writeJsonlGz(path.join(tmp, "sample.jsonl.gz"), sample);
+    const labelRow = { key: KEY(1), english: true, complaint: true, themes: ["crash"], primary: "crash" };
+    util.writeJsonlGz(path.join(tmp, "labels.jsonl.gz"), [{ ...labelRow, params: claude.paramsFingerprint(config.EFFORT) }]);
+    const highFile = path.join(tmp, "validation", "labels-high.jsonl.gz");
+    fs.mkdirSync(path.dirname(highFile), { recursive: true });
+    fs.writeFileSync(path.join(tmp, "validation", "human.csv"), `key,store,stars,title,text,complaint,themes\n${KEY(1)},apple,1,,t,y,crash\n`);
+    const humanFile = path.join(tmp, "results-out", "validation-human.json");
+    util.writeJsonlGz(highFile, [{ ...labelRow, params: "0123456789abcdef" }]);
+    const stale = runStage(tmp, "6-validate.mjs", ["--score"]);
+    assert.notStrictEqual(stale.status, 0);
+    assert.match(stale.stderr, /labels-high\.jsonl\.gz/);
+    assert.match(stale.stderr, /settings/);
+    assert.ok(!fs.existsSync(humanFile));
+    util.writeJsonlGz(highFile, [{ ...labelRow, key: "s12", params: claude.paramsFingerprint(config.VALIDATION_EFFORT) }]);
+    const old = runStage(tmp, "6-validate.mjs", ["--score"]);
+    assert.notStrictEqual(old.status, 0);
+    assert.match(old.stderr, /s12/);
+    util.writeJsonlGz(highFile, [{ ...labelRow, params: claude.paramsFingerprint(config.VALIDATION_EFFORT) }]);
+    const ok = runStage(tmp, "6-validate.mjs", ["--score"]);
+    assert.strictEqual(ok.status, 0, ok.stderr);
+    assert.strictEqual(JSON.parse(fs.readFileSync(humanFile, "utf8")).highVsHuman.crash.n, 1);
+  });
+});
 
 test("a plain 1-apps run refuses to replace an existing apps.json and --force keeps a copy", () => {
   withTmp((tmp) => {
@@ -533,6 +570,25 @@ test("the corpus fingerprint changes when an app's reviews change", () => {
 });
 
 
+test("the corpus fingerprint changes when an app is rebuilt with other reviews of the same count", () => {
+  resetData();
+  fixtureCorpus(DATA_ROOT, [{ id: "1", base: 1000, reviews: 10 }]);
+  const a = corpus.corpusFingerprint();
+  fixtureCorpus(DATA_ROOT, [{ id: "1", base: 2000, reviews: 10 }]);
+  assert.notStrictEqual(corpus.corpusFingerprint(), a);
+});
+
+test("analysis refuses a sample made before an app was rebuilt with other reviews of the same count", () => {
+  withTmp((tmp) => {
+    pipelineThroughRules(tmp, [{ id: "1", base: 1000, reviews: 40 }]);
+    writeGoldLabels(tmp);
+    fixtureCorpus(tmp, [{ id: "1", base: 5000, reviews: 40 }]);
+    const r = runStage(tmp, "7-analyze.mjs");
+    assert.notStrictEqual(r.status, 0);
+    assert.match(r.stderr, /different corpus/);
+  });
+});
+
 test("every stage starts from a checkout path that needs URL escaping", () => {
   withTmp((tmp) => {
     const home = path.join(tmp, "sp ace#100%é", "research");
@@ -577,6 +633,112 @@ test("a batch that never reached the server is submitted on the next run", async
     const server = batchServer({ dieBeforeCreate: true });
     await assert.rejects(batchRun(tmp, server), /connection refused/);
     server.dieBeforeCreate = false;
+    const result = await batchRun(tmp, server);
+    assert.strictEqual(server.created.length, 1);
+    assert.strictEqual(result.labelled.size, 2);
+  });
+});
+
+test("a lost submission is not matched to another run's batch of the same size", async () => {
+  await withTmp(async (tmp) => {
+    const server = batchServer();
+    await batchRun(path.join(tmp, "low"), server);
+    assert.strictEqual(server.created.length, 1);
+    const high = path.join(tmp, "high");
+    server.dieBeforeCreate = true;
+    await assert.rejects(batchRun(high, server, { effort: "high" }), /connection refused/);
+    server.dieBeforeCreate = false;
+    const result = await batchRun(high, server, { effort: "high" });
+    assert.strictEqual(server.created.length, 2, "the high effort run sends its own batch");
+    assert.deepStrictEqual(util.readJson(path.join(high, "state.json")).batches.map((b) => b.id), ["batch_2"]);
+    assert.strictEqual(result.labelled.size, 2);
+  });
+});
+
+test("a running batch of the same size is waited for, judged by its ids, and not adopted when it is another run's", async () => {
+  await withTmp(async (tmp) => {
+    const server = batchServer();
+    await batchRun(path.join(tmp, "low"), server);
+    server.store.get("batch_1").open = 3;
+    const high = path.join(tmp, "high");
+    server.dieBeforeCreate = true;
+    await assert.rejects(batchRun(high, server, { effort: "high" }), /connection refused/);
+    server.dieBeforeCreate = false;
+    const result = await fastTimers(() => batchRun(high, server, { effort: "high" }));
+    assert.strictEqual(server.created.length, 2);
+    assert.deepStrictEqual(util.readJson(path.join(high, "state.json")).batches.map((b) => b.id), ["batch_2"]);
+    assert.strictEqual(result.labelled.size, 2);
+  });
+});
+
+test("a running batch the lost submission created is waited for and adopted", async () => {
+  await withTmp(async (tmp) => {
+    const server = batchServer({ dieAfterCreate: true });
+    await assert.rejects(batchRun(tmp, server), /socket hang up/);
+    server.dieAfterCreate = false;
+    server.store.get("batch_1").open = 3;
+    const result = await fastTimers(() => batchRun(tmp, server));
+    assert.strictEqual(server.created.length, 1);
+    assert.strictEqual(result.labelled.size, 2);
+  });
+});
+
+test("every request id carries the submission id and maps back to its key", async () => {
+  await withTmp(async (tmp) => {
+    const server = batchServer();
+    await batchRun(tmp, server);
+    const state = util.readJson(path.join(tmp, "state.json"));
+    assert.match(state.batches[0].submission, /^[0-9a-f]{16}$/);
+    assert.deepStrictEqual(
+      server.store.get("batch_1").requests.map((r) => r.custom_id),
+      [KEY(0), KEY(1)].map((k) => `${k}-${state.batches[0].submission}`),
+    );
+    for (const r of server.store.get("batch_1").requests) assert.match(r.custom_id, /^[A-Za-z0-9_-]{1,64}$/);
+  });
+});
+
+test("results whose ids do not carry the batch's submission id are ignored", async () => {
+  await withTmp(async (tmp) => {
+    const server = batchServer();
+    const real = server.client.messages.batches.results;
+    server.client.messages.batches.results = async (id) =>
+      (async function* () {
+        for await (const r of await real(id)) yield { ...r, custom_id: keyOf(r.custom_id) };
+        yield { custom_id: `${KEY(1)}-0000000000000000`, result: { type: "succeeded", message: okMessage() } };
+      })();
+    const result = await batchRun(tmp, server);
+    assert.strictEqual(result.labelled.size, 0);
+    assert.strictEqual(result.missing, 2);
+  });
+});
+
+test("a state file from before submission ids is refused when it holds work in flight", async () => {
+  await withTmp(async (tmp) => {
+    const stateFile = path.join(tmp, "state.json");
+    const params = claude.paramsFingerprint("low");
+    const server = batchServer();
+    util.writeJson(stateFile, { batches: [], params, pending: { at: new Date().toISOString(), keys: [KEY(0), KEY(1)] } });
+    await assert.rejects(batchRun(tmp, server), /older|format/);
+    util.writeJson(stateFile, { batches: [{ id: "batch_1", keys: [KEY(0), KEY(1)], status: "in_progress" }], params });
+    await assert.rejects(batchRun(tmp, server), /older|format/);
+    assert.strictEqual(server.created.length, 0);
+    util.writeJson(stateFile, { batches: [{ id: "batch_1", keys: [KEY(0), KEY(1)], status: "collected", failed: 0 }], params });
+    await batchRun(tmp, server, { items: items(2) });
+    assert.strictEqual(server.created.length, 0, "a collected batch needs no id");
+  });
+});
+
+test("changed settings are refused while a lost submission is pending", async () => {
+  await withTmp(async (tmp) => {
+    const server = batchServer({ dieAfterCreate: true });
+    await assert.rejects(batchRun(tmp, server), /socket hang up/);
+    server.dieAfterCreate = false;
+    const stateFile = path.join(tmp, "state.json");
+    const before = fs.readFileSync(stateFile, "utf8");
+    await assert.rejects(batchRun(tmp, server, { effort: "high" }), /effort|settings/);
+    assert.strictEqual(fs.readFileSync(stateFile, "utf8"), before, "the saved settings are not replaced");
+    assert.strictEqual(server.created.length, 1);
+    assert.ok(!fs.existsSync(path.join(tmp, "labels.jsonl.gz")));
     const result = await batchRun(tmp, server);
     assert.strictEqual(server.created.length, 1);
     assert.strictEqual(result.labelled.size, 2);

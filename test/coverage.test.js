@@ -6,7 +6,7 @@ const path = require("path");
 const fs = require("fs");
 const os = require("os");
 const { spawnSync } = require("child_process");
-const { scan, scanSource, rules, main, blankComments } = require("../skills/unslop-anything/scripts/detect.js");
+const { scan, scanSource, rules, main, blankComments, STACK_BY_EXT } = require("../skills/unslop-anything/scripts/detect.js");
 
 const detectPath = path.join(__dirname, "..", "skills", "unslop-anything", "scripts", "detect.js");
 const OOPS = 'const a = "Oops";\n';
@@ -348,7 +348,7 @@ test("every slop fixture file is in the golden list", () => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) walkDir(full);
-      else if (/\.(?:tsx|swift|kt|dart|svelte|css|astro|html|vue|xml)$/.test(entry.name)) found.push(path.relative(path.join(__dirname, "fixtures", "slop"), full).split(path.sep).join("/"));
+      else if (STACK_BY_EXT[path.extname(entry.name).toLowerCase()]) found.push(path.relative(path.join(__dirname, "fixtures", "slop"), full).split(path.sep).join("/"));
     }
   })(path.join(__dirname, "fixtures", "slop"));
   assert.deepStrictEqual(found.sort(), Object.keys(GOLDEN).sort());

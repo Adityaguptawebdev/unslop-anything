@@ -170,7 +170,9 @@ function flutterColors(snippet) {
   let m;
   while ((m = re.exec(snippet))) {
     const open = m.index + m[0].length - 1;
-    const close = closeOf(snippet.slice(0, open + 500), open) - 1;
+    const end = closeIndex(snippet.slice(0, open + 500), open);
+    if (end < 0) continue;
+    const close = end - 1;
     // Split on top-level commas only: the opacity may be a call of its own.
     const args = [];
     let depth = 0;
@@ -270,6 +272,13 @@ function blankComments(text, stack) {
     return out.join("");
   }
   let htmlCommentOpen = stack === "web";
+  const web = htmlCommentOpen;
+  const frontmatter = web ? /^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/.exec(text) : null;
+  const frontmatterEnd = frontmatter ? frontmatter[0].length : 0;
+  let rawTag = false;
+  let inRaw = false;
+  let inTag = false;
+  let braces = 0;
   let i = 0;
   let quote = null;
   while (i < text.length) {
@@ -325,6 +334,22 @@ function blankComments(text, stack) {
     if ((c === '"' && TRIPLE_QUOTE_STACKS.has(stack) && text.startsWith('"""', i)) || (c === "'" && stack === "dart" && text.startsWith("'''", i))) {
       i = skipTripleQuoted(text, i, stack === "kotlin");
       continue;
+    }
+    if (web && i >= frontmatterEnd) {
+      if (inRaw) {
+        if (c === "<" && /^<\/(?:script|style)\b/i.test(text.slice(i, i + 9))) inRaw = false;
+      } else if (c === "{") braces++;
+      else if (c === "}" && braces > 0) braces--;
+      else if (braces === 0) {
+        if (!inTag && c === "<" && /[A-Za-z]/.test(next || "")) {
+          inTag = true;
+          rawTag = /^<(?:script|style)\b/i.test(text.slice(i, i + 8));
+        } else if (inTag && c === ">") {
+          inTag = false;
+          inRaw = rawTag && text[i - 1] !== "/";
+        }
+      }
+      if (c === "`" && !inRaw && !inTag && braces === 0) { i++; continue; }
     }
     if (c === '"' || c === "`" || (c === "'" && stack !== "swift")) {
       // An apostrophe between letters is prose (JSX text such as Don't), not a string.
@@ -416,7 +441,7 @@ function stringLiterals(code, stack) {
         i += 2;
       }
     } else if (code.startsWith(top.closer, i)) {
-      literals.push({ start: top.start, contents: code.slice(top.from, i) });
+      literals.push({ start: top.start, contents: code.slice(top.from, i), closed: true });
       frames.pop();
       i += top.closer.length;
     } else if (top.lineBound && c === "\n") {
@@ -747,6 +772,7 @@ function logCallOpenAbove(code, lineStart, index) {
       if (c === "\\") i++;
       else if (c === quote || (c === "\n" && quote !== "`")) quote = null;
     } else if ((c === '"' || c === "'" || c === "`") && !proseApostrophe(code, i)) quote = c;
+    else if (c === "/" && isRegexStart(code, i)) i = skipRegex(code, i) - 1;
     else if (c === "(") open.push(i < lineStart && calls.test(code.slice(Math.max(start, i - 60), i)));
     else if (c === ")") open.pop();
   }
@@ -769,6 +795,10 @@ function callStillOpen(text, open) {
       }
       continue;
     }
+    if (c === "/" && isRegexStart(text, i)) {
+      i = skipRegex(text, i) - 1;
+      continue;
+    }
     if (c === "(") depth++;
     else if (c === ")") {
       depth--;
@@ -779,7 +809,7 @@ function callStillOpen(text, open) {
 }
 
 // Index just past the bracket that closes the one at `open`.
-function closeOf(text, open) {
+function closeIndex(text, open) {
   const pairs = { "(": ")", "{": "}", "[": "]" };
   const opener = text[open];
   const closer = pairs[opener];
@@ -794,7 +824,12 @@ function closeOf(text, open) {
     else if (c === opener) depth++;
     else if (c === closer && --depth === 0) return i + 1;
   }
-  return text.length;
+  return -1;
+}
+
+function closeOf(text, open) {
+  const end = closeIndex(text, open);
+  return end < 0 ? text.length : end;
 }
 
 function callEnd(text, open) {
@@ -891,9 +926,15 @@ function expressionEnd(text, from) {
     else if (")]}".includes(c)) {
       if (depth === 0) return i;
       depth--;
-    } else if (depth === 0 && (c === "," || c === ";" || c === "\n")) return i;
+    } else if (depth === 0 && (c === "," || c === ";" || (c === "\n" && !continuesLine(text, i)))) return i;
   }
   return text.length;
+}
+
+function continuesLine(text, newline) {
+  const before = text.slice(Math.max(0, newline - 80), newline).trimEnd();
+  if (/(?:&&|\|\||\?\?|[?:+\-*\/%=])$/.test(before)) return true;
+  return /^\s*(?:[?:.]|&&|\|\||[+\-*\/%]\s)/.test(text.slice(newline + 1, newline + 80));
 }
 
 const COLOR_SIGN =/#[0-9a-fA-F]{3,8}\b|0x[0-9a-fA-F]{6,8}\b|\b(?:rgba?|hsla?|oklch|oklab)\(|\bColors?\.\w|\.(?:purple|indigo|pink|blue|red|green|orange|yellow|white|black|gray|grey)\b/;
@@ -1269,8 +1310,13 @@ function maskStrings(code, stack) {
   if (stack === "js" || stack === "web") {
     return code.replace(/(\{\s*)(?:"[^"\n]*"|'[^'\n]*'|`[^`]*`)(?=\s*\})/g, (m, open) => open + m.slice(open.length).replace(/[^\n]/g, " "));
   }
+  return blankLiterals(code, stack);
+}
+
+function blankLiterals(code, stack, closedOnly = false) {
   const masked = code.split("");
   for (const literal of stringLiterals(code, stack)) {
+    if (closedOnly && !literal.closed) continue;
     const from = literal.start + 1;
     for (let i = from; i < from + literal.contents.length; i++) if (masked[i] !== "\n") masked[i] = " ";
   }
@@ -1683,8 +1729,9 @@ const rules = [
     fix: "Use the virtualized list: FlatList or FlashList, List or LazyVStack, LazyColumn, ListView.builder. Then profile scrolling on a real device.",
     find({ code, stack }) {
       const hits = [];
-      if (stack === "js") {
+      if (stack === "js" && /ScrollView/.test(code)) {
         const budget = { spent: 0 };
+        code = blankLiterals(code, stack);
         for (const m of matches(/(?<![\w.])<(?:Animated\.)?ScrollView\b/, code)) {
           if (budget.spent > SCAN_BUDGET) break;
           const openEnd = budgetedTagEnd(code, m.index + m[0].length, budget);
@@ -1973,12 +2020,12 @@ const rules = [
     stacks: ["js", "web", "css"],
     message: "Animation with no prefers-reduced-motion fallback (first use in this file).",
     fix: "Add a @media (prefers-reduced-motion: reduce) fallback, guard the class with a motion-reduce: variant, or check useReducedMotion() / AccessibilityInfo in JS.",
-    find({ code }) {
+    find({ code, stack }) {
       // Reported once per file, like transition-all: a missing fallback
       // is usually a habit, not a one-off. A fallback anywhere in the
       // file covers it, so the check is file-wide.
       if (/prefers-reduced-motion|\breduceMotionChanged\b/.test(code)) return [];
-      const unquoted = code.replace(/"(?:\\.|[^"\\\n]){0,2000}"|'(?:\\.|[^'\\\n]){0,2000}'|`(?:\\.|[^`\\]){0,2000}`/g, '""');
+      const unquoted = blankLiterals(code, stack, true);
       if (/\buseReducedMotion(?:Config)?\s*\(|\bAccessibilityInfo\.isReduceMotionEnabled\b|\bReduceMotion\./.test(unquoted)) return [];
       const hits = [];
       // Plain CSS: the first @keyframes block or animation: declaration.
@@ -2498,7 +2545,8 @@ function ignoredByComment(lines, line, ruleId) {
   for (const l of [lines[line - 1], own]) {
     if (!l) continue;
     const m = /(?:unslop-anything|unslopovich)-ignore(?:\s+([A-Za-z](?:[\w-]*\w)?(?:(?:\s*,\s*|\s+)[A-Za-z](?:[\w-]*\w)?)*))?/.exec(l);
-    if (m && (!m[1] || m[1].split(/\s*,\s*|\s+/).includes(ruleId))) return true;
+    if (!m) continue;
+    if (m[1] ? m[1].split(/\s*,\s*|\s+/).includes(ruleId) : /^\s*(?:$|-->|\*\/|--?(?=\s|$)|:)/.test(l.slice(m.index + m[0].length))) return true;
   }
   return false;
 }
@@ -2547,7 +2595,8 @@ function scan(targets, opts = {}) {
   const unreadable = [];
   const skipped = [];
   const kindCache = new Map();
-  const seen = new Set();
+  const counted = new Set();
+  const reported = new Set();
   const display = (file) => path.relative(process.cwd(), file) || file;
   let filesScanned = 0;
   for (const target of targets) {
@@ -2562,23 +2611,30 @@ function scan(targets, opts = {}) {
     const ignoreRules = [...config.ignoreRules, ...(opts.ignoreRules || [])];
     const unreadableDirs = [];
     for (const file of walk(root, opts, [], unreadableDirs)) {
-      if (ignoredPath(file, config) || seen.has(file)) continue;
-      seen.add(file);
+      if (ignoredPath(file, config)) continue;
       const rel = display(file);
       let text;
       try {
         text = fs.readFileSync(file, "utf8");
       } catch {
-        unreadable.push(rel);
+        if (!unreadable.includes(rel)) unreadable.push(rel);
         continue;
       }
       if (text.length > MAX_FILE_CHARS) {
-        skipped.push(rel);
+        if (!skipped.includes(rel)) skipped.push(rel);
         continue;
       }
-      filesScanned++;
+      if (!counted.has(file)) {
+        counted.add(file);
+        filesScanned++;
+      }
       const kind = opts.platform || projectKind(path.dirname(file), kindCache);
-      findings.push(...scanSource(text, rel, { ignoreRules, kind }));
+      for (const finding of scanSource(text, rel, { ignoreRules, kind })) {
+        const key = JSON.stringify([finding.file, finding.rule, finding.line, finding.message]);
+        if (reported.has(key)) continue;
+        reported.add(key);
+        findings.push(finding);
+      }
     }
     for (const dir of unreadableDirs) {
       if (!unreadable.includes(display(dir))) unreadable.push(display(dir));
@@ -2744,6 +2800,7 @@ function main(argv) {
   const json = args.includes("--json");
   const sarif = args.includes("--sarif");
   let sarifFile = null;
+  let sarifSeen = false;
   if (json && sarif) {
     console.error("Choose one of --json and --sarif.");
     return 1;
@@ -2792,14 +2849,13 @@ function main(argv) {
       ignoreRules.push(...ids);
     } else if (a === "--sarif") {
       // The value is a file only when it looks like one, so `--sarif src/` still scans src/.
-      const value = args[i + 1];
-      if (value && !value.startsWith("--") && /\.(sarif|json)$/i.test(value)) {
-        if (sarifFile !== null) {
-          console.error(`--sarif takes one file, got ${sarifFile} and ${value}.`);
-          return 1;
-        }
-        sarifFile = args[++i];
+      if (sarifSeen) {
+        console.error("--sarif takes at most one file and can be given only once.");
+        return 1;
       }
+      sarifSeen = true;
+      const value = args[i + 1];
+      if (value && !value.startsWith("--") && /\.(sarif|json)$/i.test(value)) sarifFile = args[++i];
     } else if (!a.startsWith("-")) targets.push(a);
     else if (!["--json", "--include-tests"].includes(a)) {
       console.error(`Unknown option ${a}\n\n${USAGE}`);
@@ -2830,7 +2886,9 @@ function main(argv) {
         fs.writeFileSync(temp, text + "\n");
         fs.renameSync(temp, sarifFile);
       } catch (err) {
-        fs.rmSync(temp, { force: true });
+        try {
+          fs.rmSync(temp, { force: true });
+        } catch {}
         console.error(`Could not write ${sarifFile}: ${err.message.split(temp).join(sarifFile)}`);
         return 1;
       }
@@ -2852,6 +2910,6 @@ function main(argv) {
   return failing ? 2 : 0;
 }
 
-module.exports = { rules, scan, scanSource, blankComments, isSlopHue, main };
+module.exports = { rules, scan, scanSource, blankComments, isSlopHue, main, STACK_BY_EXT };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
