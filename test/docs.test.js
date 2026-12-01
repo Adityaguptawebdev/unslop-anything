@@ -79,29 +79,30 @@ test("the report format drops the Score line for scan, and treat waits only wher
 
 test("the documented visit order picks the newest visit, not the last name", () => {
   assert.match(reportMd, /15-character timestamp/);
-  assert.match(reportMd, /no counter counting as 1/);
-  const latest = (names, scope) => {
+  assert.match(reportMd, /latest modified time[^\n]*not the highest counter/);
+  const latest = (visits, scope) => {
     let best = null;
-    for (const name of names) {
+    for (const { name, mtime } of visits) {
       const m = /^(\d{4}-\d{2}-\d{2}-\d{4})-(.+?)(?:-(\d+))?\.md$/.exec(name);
       if (!m || m[2] !== scope) continue;
-      const key = [m[1], m[3] ? Number(m[3]) : 1];
+      const key = [m[1], mtime];
       if (!best || key[0] > best.key[0] || (key[0] === best.key[0] && key[1] > best.key[1])) best = { name, key };
     }
     return best && best.name;
   };
-  const names = [
-    "2026-11-30-1046-home.md",
-    "2026-11-30-1046-home-2.md",
-    "2026-11-30-1046-home-10.md",
-    "2026-11-30-1046-my-home.md",
-    "2026-11-29-2359-home-3.md",
+  const visits = [
+    { name: "2026-11-30-1046-home.md", mtime: 30 },
+    { name: "2026-11-30-1046-home-2.md", mtime: 10 },
+    { name: "2026-11-30-1046-home-10.md", mtime: 20 },
+    { name: "2026-11-30-1046-my-home.md", mtime: 5 },
+    { name: "2026-11-29-2359-home-3.md", mtime: 99 },
   ];
+  const names = visits.map((v) => v.name);
   assert.deepStrictEqual([...names].sort().pop(), "2026-11-30-1046-my-home.md");
   assert.deepStrictEqual([...names.slice(0, 3)].sort().pop(), "2026-11-30-1046-home.md");
-  assert.strictEqual(latest(names, "home"), "2026-11-30-1046-home-10.md");
-  assert.strictEqual(latest(names, "my-home"), "2026-11-30-1046-my-home.md");
-  assert.strictEqual(latest(names.slice(3), "home"), "2026-11-29-2359-home-3.md");
+  assert.strictEqual(latest(visits, "home"), "2026-11-30-1046-home.md");
+  assert.strictEqual(latest(visits, "my-home"), "2026-11-30-1046-my-home.md");
+  assert.strictEqual(latest(visits.slice(3), "home"), "2026-11-29-2359-home-3.md");
 });
 
 test("the material-you Compose row names a Material 3 button, not the Flutter one", () => {
