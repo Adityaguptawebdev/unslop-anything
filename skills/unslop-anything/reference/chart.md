@@ -44,7 +44,7 @@ Visits: on
 
 ## Visits
 
-`Visits: on` is the default, also when the line is missing. `Visits: off` stops the commands from saving a visit, and `follow-up` then has no earlier visit to compare with. See [report.md](report.md).
+`Visits: on` is the default, also when the line is missing. `Visits: off` stops the commands from saving a visit. Visits saved earlier stay, and `follow-up` still reads the newest one; with none it runs as `review`. See [report.md](report.md).
 
 ## Styles
 

@@ -124,7 +124,7 @@ test("the QuizHub report counts the inline ignores that the diff adds", () => {
   }
 });
 
-test("QuizHub findings keep the report shape and no longer use the old name", () => {
+test("QuizHub findings keep the report shape and name the old command only beside today's", () => {
   const report = read(path.join(quizhub, "report.md"));
   const section = report.split("**Critical**")[1].split("**Worth keeping**")[0];
   const bullets = section.split("\n").filter((l) => l.startsWith("- "));
@@ -132,7 +132,9 @@ test("QuizHub findings keep the report shape and no longer use the old name", ()
   for (const b of bullets) assert.ok(b.includes(" -> "), `no fix in: ${b.slice(0, 60)}`);
   assert.ok(report.includes("`components/CustomModal.tsx:42-44, 82-84`"));
   for (const file of [path.join(quizhub, "README.md"), path.join(quizhub, "report.md")]) {
-    assert.ok(!/\/unslopovich |\.unslopovich\//.test(read(file)), `${path.relative(root, file)} uses the old name`);
+    for (const line of read(file).split("\n").filter((l) => /\/unslopovich |\.unslopovich\//.test(l))) {
+      assert.ok(line.includes("today"), `${path.relative(root, file)} names the old command or folder without today's: ${line.slice(0, 60)}`);
+    }
   }
 });
 

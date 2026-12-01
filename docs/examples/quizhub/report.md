@@ -1,7 +1,7 @@
 # Dr. Unslopovich: treat the quiz setup screen (QuizHub `/setup`)
 
-Command picked: `treat` (the user typed `/unslop-anything treat the quiz setup screen`).
-Chart: there is no `.unslop-anything/chart.md`. I worked out the stack and brand from the code. Running `chart` afterwards would record the decisions below so later visits don't flag them again.
+Command picked: `treat` (the user typed `/unslopovich treat the quiz setup screen`, today `/unslop-anything treat the quiz setup screen`).
+Chart: there is no `.unslopovich/chart.md` (today `.unslop-anything/chart.md`). I worked out the stack and brand from the code. Running `chart` afterwards would record the decisions below so later visits don't flag them again.
 
 ---
 
@@ -232,4 +232,4 @@ TypeScript: `npx tsc --noEmit -p .` gives the same result before and after: 1 er
 - Changed: `pages/QuizSetup.tsx`, `components/CustomModal.tsx`, `components/Footer.tsx`, `components/Header.tsx`, `index.css`.
 - Final screenshots: `cand/qh-after-desk.png`, `cand/qh-after-phone.png`.
 - Before and after state screenshots with mock data, at desk, phone, dark, folder, search, modal, load-failure, 768, 1920 and zoom: `cand/shots/before-*.png` and `cand/shots/after-*.png`.
-- Visit record: `QuizHub/.unslop-anything/visits/2026-11-16-1046-quiz-setup.md`.
+- Visit record: `QuizHub/.unslopovich/visits/2026-11-16-1046-quiz-setup.md` (today under `.unslop-anything/visits/`).

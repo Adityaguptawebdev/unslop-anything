@@ -2,7 +2,7 @@
 
 [QuizHub](https://github.com/ramkrishnajha5/QuizHub) is an open-source quiz app by [ramkrishnajha5](https://github.com/ramkrishnajha5), built with React, Vite, Tailwind and Firebase, under the MIT license. Thanks for sharing it.
 
-We ran `/unslop-anything treat the quiz setup screen` on commit `84ca084` and changed nothing by hand.
+We ran `/unslopovich treat the quiz setup screen` (today `/unslop-anything treat the quiz setup screen`) on commit `84ca084` and changed nothing by hand.
 
 - [report.md](report.md): the full diagnosis and what the treatment did
 - [treatment.diff](treatment.diff): the code change (5 files). Its ignore comments say `unslopovich-ignore`, the marker's name before the rename; the detector still reads it.
