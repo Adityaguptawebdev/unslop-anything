@@ -4199,9 +4199,9 @@ const rules = [
       const hits = [...matches(/(?:title|label|text)\s*[=:]\s*\{?\s*["'](?:Submit|Click here|Tap here)["']/i, code)]
         .filter((m) => {
           const before = code.slice(Math.max(0, m.index - 80), m.index);
-          const receiver = /(\w+)\s*\.\s*$/.exec(before);
+          const receiver = /(\w+)\s*[?!]*\s*\.\s*$/.exec(before);
           if (receiver) return /(?:button|btn)$/i.test(receiver[1]);
-          return !/\b(?:Text|Label)\(\s*$/.test(before);
+          return !/\b(?:Text|Label)\s*\(\s*$/.test(before);
         })
         .map((m) => m.index);
       // Element text counts only inside a button or link, so a "Submit" page
@@ -4260,7 +4260,7 @@ const rules = [
       const hasVagueLabel = (slice) => {
         const first = /^\(\s*["']([^"']+)["']/.exec(slice);
         if (first && isVagueText(first[1])) return true;
-        for (const t of matches(/\b(?:Text|Label)\(\s*(?:text\s*=\s*)?["']([^"']+)["']/, slice)) {
+        for (const t of matches(/\b(?:Text|Label)\s*\(\s*(?:text\s*=\s*)?["']([^"']+)["']/, slice)) {
           if (isVagueText(t[1])) return true;
         }
         return false;

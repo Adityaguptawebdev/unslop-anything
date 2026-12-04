@@ -1041,8 +1041,12 @@ test("vague-button leaves .text assignments and Compose Text(text = ...) alone (
   assert.deepStrictEqual(lines('headerLabel.text = "Submit"\n', "Header.swift"), []);
   assert.deepStrictEqual(lines('binding.title.text = "Submit"\n', "Header.kt"), []);
   assert.deepStrictEqual(lines('Text(text = "Submit", style = MaterialTheme.typography.titleLarge)\n', "Header.kt"), []);
+  assert.deepStrictEqual(lines('headerLabel?.text = "Submit"\n', "Header.swift"), []);
+  assert.deepStrictEqual(lines('headerLabel!.text = "Submit"\n', "Header.swift"), []);
+  assert.deepStrictEqual(lines('Text (text = "Submit")\n', "Header.kt"), []);
   // A button's own text and button props are still reported.
   assert.deepStrictEqual(lines('submitButton.text = "Submit"\n', "Form.kt"), [1]);
+  assert.deepStrictEqual(lines('submitButton?.text = "Submit"\n', "Form.swift"), [1]);
   assert.deepStrictEqual(lines('Button(onClick = {}) { Text(text = "Submit") }\n', "Form.kt"), [1]);
   assert.deepStrictEqual(lines('<Button title="Submit" />\n', "Form.tsx"), [1]);
 });
