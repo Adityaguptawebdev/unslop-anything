@@ -1035,6 +1035,18 @@ test("vague-button reads a UIKit setTitle label (issue #567)", () => {
   assert.deepStrictEqual(lines("button.setTitle(title, for: .normal)\n"), []);
 });
 
+test("vague-button leaves .text assignments and Compose Text(text = ...) alone (issue #619)", () => {
+  const lines = (src, file) => scanSource(src, file, { kind: "mobile" }).filter((f) => f.rule === "vague-button").map((f) => f.line);
+  // A UILabel, an Android TextView and a Compose heading are plain text.
+  assert.deepStrictEqual(lines('headerLabel.text = "Submit"\n', "Header.swift"), []);
+  assert.deepStrictEqual(lines('binding.title.text = "Submit"\n', "Header.kt"), []);
+  assert.deepStrictEqual(lines('Text(text = "Submit", style = MaterialTheme.typography.titleLarge)\n', "Header.kt"), []);
+  // A button's own text and button props are still reported.
+  assert.deepStrictEqual(lines('submitButton.text = "Submit"\n', "Form.kt"), [1]);
+  assert.deepStrictEqual(lines('Button(onClick = {}) { Text(text = "Submit") }\n', "Form.kt"), [1]);
+  assert.deepStrictEqual(lines('<Button title="Submit" />\n', "Form.tsx"), [1]);
+});
+
 test("vague-button reads the value of a submit or button input (issue #145)", () => {
   const lines = (src, file = "form.html") => scanSource(src, file).filter((f) => f.rule === "vague-button").map((f) => f.line);
   assert.deepStrictEqual(lines('<form>\n  <input type="submit" value="Submit">\n</form>\n'), [2]);

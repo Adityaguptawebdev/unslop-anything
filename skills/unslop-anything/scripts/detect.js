@@ -4194,7 +4194,16 @@ const rules = [
     message: "Button label that does not say what happens.",
     fix: "Use a verb and an object: \"Save address\", \"Send invoice\", \"Book table\".",
     find({ code }) {
-      const hits = [...matches(/(?:title|label|text)\s*[=:]\s*\{?\s*["'](?:Submit|Click here|Tap here)["']/i, code)].map((m) => m.index);
+      // headerLabel.text = "Submit" and Compose's Text(text = "Submit") are plain
+      // text, so an assignment counts only on a button (issue #619).
+      const hits = [...matches(/(?:title|label|text)\s*[=:]\s*\{?\s*["'](?:Submit|Click here|Tap here)["']/i, code)]
+        .filter((m) => {
+          const before = code.slice(Math.max(0, m.index - 80), m.index);
+          const receiver = /(\w+)\s*\.\s*$/.exec(before);
+          if (receiver) return /(?:button|btn)$/i.test(receiver[1]);
+          return !/\b(?:Text|Label)\(\s*$/.test(before);
+        })
+        .map((m) => m.index);
       // Element text counts only inside a button or link, so a "Submit" page
       // heading or a <Text> outside a button stays quiet (issue #501), as the
       // native branches below already do.
@@ -4251,7 +4260,7 @@ const rules = [
       const hasVagueLabel = (slice) => {
         const first = /^\(\s*["']([^"']+)["']/.exec(slice);
         if (first && isVagueText(first[1])) return true;
-        for (const t of matches(/\b(?:Text|Label)\(\s*["']([^"']+)["']/, slice)) {
+        for (const t of matches(/\b(?:Text|Label)\(\s*(?:text\s*=\s*)?["']([^"']+)["']/, slice)) {
           if (isVagueText(t[1])) return true;
         }
         return false;
